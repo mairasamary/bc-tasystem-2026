@@ -25,7 +25,7 @@
   <tbody class="table-hover">
       {% for course in course_data %}
       <tr>
-        <td>{{ course.course_title }}</td>
+        <td><a href="{% url 'courses:course-detail' course.id %}">{{ course.course_title }}</a></td>
         <td>{{ course.instructor_first_name}} {{ course.instructor_last_name}}</td>
         <td>{{ course.class_type }}</td>
         <td>{{ course.course }}</td>
