@@ -108,6 +108,24 @@
                     <p class="mt-1 text-sm text-red-600">{{ form.professor.errors.0 }}</p>
                     {% endif %}
                 </div>
+                <div>
+                    <label for="{{ form.instructor_first_name.id_for_label }}" class="block text-sm font-medium text-gray-700 mb-1">
+                        {{ form.instructor_first_name.label }}
+                    </label>
+                    {{ form.instructor_first_name }}
+                    {% if form.instructor_first_name.errors %}
+                    <p class="mt-1 text-sm text-red-600">{{ form.instructor_first_name.errors.0 }}</p>
+                    {% endif %}
+                </div>
+                <div>
+                    <label for="{{ form.instructor_last_name.id_for_label }}" class="block text-sm font-medium text-gray-700 mb-1">
+                        {{ form.instructor_last_name.label }}
+                    </label>
+                    {{ form.instructor_last_name }}
+                    {% if form.instructor_last_name.errors %}
+                    <p class="mt-1 text-sm text-red-600">{{ form.instructor_last_name.errors.0 }}</p>
+                    {% endif %}
+                </div>
             </div>
 
             <!-- Schedule & Location -->
