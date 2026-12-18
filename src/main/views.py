@@ -10,7 +10,8 @@ from django.urls import reverse
 from openpyxl import Workbook
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
-from courses.models import Course, CourseQuestion
+from courses.models import Course, CourseQuestion, Semester
+from courses.semesters import semester_write
 from evaluations.models import TAEvaluation
 from applications.models import Application, ApplicationStatus, ApplicationAnswer
 from applications.forms import ApplicationForm
@@ -97,12 +98,12 @@ def clear_notifications(request):
 def admin_dashboard_v2(request):
     # Admin: full system overview (stats + recent apps/offers)
     if request.user.is_superuser:
-        pending_apps_count = Application.objects.filter(status=ApplicationStatus.PENDING.value).count()
-        total_offers_count = Offer.objects.count()
-        active_courses_count = Course.objects.filter(status=True).count()
+        pending_apps_count = Application.objects.current().filter(status=ApplicationStatus.PENDING.value).count()
+        total_offers_count = Offer.objects.current().count()
+        active_courses_count = Course.objects.current().filter(status=True).count()
         total_users_count = User.objects.count()
-        pending_apps = Application.objects.filter(status=ApplicationStatus.PENDING.value).select_related('student', 'course').order_by('-id')[:5]
-        recent_offers = Offer.objects.all().select_related('recipient', 'course').order_by('-created_at')[:5]
+        pending_apps = Application.objects.current().filter(status=ApplicationStatus.PENDING.value).select_related('student', 'course').order_by('-created_at', '-id')[:5]
+        recent_offers = Offer.objects.current().select_related('recipient', 'course').order_by('-created_at')[:5]
         context = {
             'pending_apps_count': pending_apps_count,
             'total_offers_count': total_offers_count,
@@ -115,29 +116,29 @@ def admin_dashboard_v2(request):
 
     # Professor: 4 stat cards + Course Staffing Overview table
     if request.user.is_professor:
-        my_active_courses_count = Course.objects.filter(
+        my_active_courses_count = Course.objects.current().filter(
             professor=request.user, status=True
         ).count()
         understaffed_count = (
-            Course.objects.filter(professor=request.user, status=True)
+            Course.objects.current().filter(professor=request.user, status=True)
             .annotate(tas_count=Count('current_tas', distinct=True))
             .filter(tas_count__lt=F('num_tas'))
             .count()
         )
-        pending_applications_count = Application.objects.filter(
+        pending_applications_count = Application.objects.current().filter(
             course__professor=request.user,
             status=ApplicationStatus.PENDING.value,
         ).count()
-        pending_offers_count = Offer.objects.filter(
+        pending_offers_count = Offer.objects.current().filter(
             sender=request.user, status=OfferStatus.PENDING.value
         ).count()
         staffing_overview = (
-            Course.objects.filter(professor=request.user)
+            Course.objects.current().filter(professor=request.user)
             .annotate(
                 tas_count=Count('current_tas', distinct=True),
                 pending_apps_count=Count(
                     'applications',
-                    filter=Q(applications__status=ApplicationStatus.PENDING.value),
+                    filter=Q(applications__is_active=True, applications__status=ApplicationStatus.PENDING.value),
                     distinct=True,
                 ),
                 pending_offers_count=Count(
@@ -145,11 +146,14 @@ def admin_dashboard_v2(request):
                     filter=Q(
                         offer_course__status=OfferStatus.PENDING.value,
                         offer_course__sender=request.user,
+                        offer_course__is_active=True,
+                        offer_course__application__is_active=True,
+                        offer_course__application__course=F("pk"),
                     ),
                     distinct=True,
                 ),
             )
-            .order_by('-term', 'course')
+            .order_by('-semester__name', 'course')
         )
         context = {
             'my_active_courses_count': my_active_courses_count,
@@ -161,31 +165,14 @@ def admin_dashboard_v2(request):
         return render(request, 'professor_dashboard.html', context)
 
     # Student Dashboard: stats for minimal, action-oriented UI
-    my_apps = Application.objects.filter(student=request.user).select_related('course').order_by('-id')
-    my_offers = Offer.objects.filter(recipient=request.user).select_related('course', 'sender').order_by('-created_at')
-    assigned_course = request.user.course_working_for.first()
-    current_term = (assigned_course.term or "").strip() if assigned_course else ""
-    if not current_term:
-        t = Course.objects.order_by('-term').values_list('term', flat=True).first()
-        current_term = (t or "").strip()
-    counted_statuses = [
-        ApplicationStatus.PENDING.value,
-        ApplicationStatus.ACCEPTED.value,
-        ApplicationStatus.CONFIRMED.value,
-    ]
-    applications_active_this_term = (
-        Application.objects.filter(
-            student=request.user,
-            course__term__iexact=current_term,
-            status__in=counted_statuses,
-        ).count()
-        if current_term
-        else 0
-    )
-    offers_awaiting_response = Offer.objects.filter(
+    my_apps = Application.objects.current().filter(student=request.user).select_related('course').order_by('-created_at', '-id')
+    my_offers = Offer.objects.current().filter(recipient=request.user).select_related('course', 'sender').order_by('-created_at')
+    assigned_course = request.user.course_working_for.current().first()
+    applications_active_this_term = request.user.application_count()
+    offers_awaiting_response = Offer.objects.current().filter(
         recipient=request.user, status=OfferStatus.PENDING.value
     ).count()
-    has_accepted_offer_this_term = Offer.objects.filter(
+    has_accepted_offer_this_term = Offer.objects.current().filter(
         recipient=request.user, status=OfferStatus.ACCEPTED.value
     ).exists()
     assigned_course_name = assigned_course.course if assigned_course else None
@@ -238,7 +225,7 @@ def employment_onboarding_checklist(request):
 
 @login_required
 def applications_list_v2(request):
-    qs = Application.objects.select_related("student", "course")
+    qs = Application.objects.current().select_related("student", "course")
     if request.user.is_superuser:
         apps = qs
     elif request.user.is_professor:
@@ -252,11 +239,11 @@ def applications_list_v2(request):
 def offers_list_v2(request):
     # Professors see only offers they sent (even if also superuser)
     if request.user.is_professor:
-        offers = Offer.objects.filter(sender=request.user).select_related('recipient', 'course').order_by('-created_at')
+        offers = Offer.objects.current().filter(sender=request.user).select_related('recipient', 'course').order_by('-created_at')
     elif request.user.is_superuser:
-        offers = Offer.objects.select_related('recipient', 'course', 'sender').order_by('-created_at')
+        offers = Offer.objects.current().select_related('recipient', 'course', 'sender').order_by('-created_at')
     else:
-        offers = Offer.objects.filter(recipient=request.user).select_related('recipient', 'course').order_by('-created_at')
+        offers = Offer.objects.current().filter(recipient=request.user).select_related('recipient', 'course').order_by('-created_at')
     return render(request, 'offers.html', {'offers': offers})
 
 from django.shortcuts import render, redirect, get_object_or_404
@@ -273,14 +260,6 @@ PER_PAGE_CHOICES = [10, 20, 50]
 
 @login_required
 def courses_list_v2(request):
-    if 'term' not in request.GET and 'status' not in request.GET:
-        latest_term = Course.objects.order_by('-term').values_list('term', flat=True).first()
-        if latest_term:
-            params = request.GET.copy()
-            params['term'] = latest_term.strip()
-            params['status'] = 'active'
-            return redirect(f"{request.path}?{params.urlencode()}")
-
     query = request.GET.get('q')
     term_filter = (request.GET.get('term') or '').strip()
     professor_id = request.GET.get('professor')
@@ -289,7 +268,7 @@ def courses_list_v2(request):
     course_level = request.GET.get('course_level', '')
     per_page_param = request.GET.get('per_page', '10')
     show_all = request.GET.get('show_all', '')
-    courses = Course.objects.all().order_by('course')
+    courses = Course.objects.current().order_by('course')
 
     # Professors see only their own courses by default
     professor_my_courses = False
@@ -306,7 +285,7 @@ def courses_list_v2(request):
             Q(instructor_last_name__icontains=query)
         )
     if term_filter:
-        courses = courses.filter(term__iexact=term_filter)
+        courses = courses.filter(semester__name__iexact=term_filter)
     if professor_id:
         courses = courses.filter(professor_id=professor_id)
     if status_filter == 'active':
@@ -353,7 +332,7 @@ def courses_list_v2(request):
                 'course': c.course,
                 'section': c.section,
                 'course_title': c.course_title,
-                'professor_name': c.professor.get_full_name() or (c.professor.email if c.professor else '') or f'{c.instructor_last_name}, {c.instructor_first_name}'.strip(', ') or '—',
+                'professor_name': ((c.professor.get_full_name() or c.professor.email) if c.professor else '') or f'{c.instructor_last_name}, {c.instructor_first_name}'.strip(', ') or '—',
                 'ta_count': c.tas_count,
                 'num_tas': c.num_tas,
             }
@@ -417,32 +396,11 @@ def courses_list_v2(request):
     courses = page.object_list
 
     professors = User.objects.filter(professor=True).order_by('last_name', 'first_name')
-    terms = list(Course.objects.values_list('term', flat=True).distinct().order_by('-term'))
+    terms = list(Course.objects.current().values_list('semester__name', flat=True).distinct().order_by('-semester__name'))
 
     if not request.user.is_professor:
-        applied_course_ids = Application.objects.filter(student=request.user).values_list('course_id', flat=True)
-        # For disabling Apply entrypoints: limit 5 per term or already assigned this term
-        assigned_course = request.user.course_working_for.first()
-        current_term = (assigned_course.term or "").strip() if assigned_course else ""
-        if not current_term:
-            t = Course.objects.order_by('-term').values_list('term', flat=True).first()
-            current_term = (t or "").strip()
-        counted = [
-            ApplicationStatus.PENDING.value,
-            ApplicationStatus.ACCEPTED.value,
-            ApplicationStatus.CONFIRMED.value,
-        ]
-        apps_this_term = (
-            Application.objects.filter(
-                student=request.user,
-                course__term__iexact=current_term,
-                status__in=counted,
-            ).count()
-            if current_term
-            else 0
-        )
-        # One TA position total: cannot apply after accepting / being assigned as TA
-        student_can_apply = not (apps_this_term >= 5 or request.user.is_ta())
+        applied_course_ids = Application.objects.current().filter(student=request.user).values_list('course_id', flat=True)
+        student_can_apply = request.user.can_apply()
     else:
         applied_course_ids = []
         student_can_apply = True  # professors don't use Apply
@@ -471,6 +429,7 @@ def courses_list_v2(request):
     })
 
 @login_required
+@semester_write
 def create_course_v2(request):
     if not request.user.is_superuser:
         messages.error(request, "Only admins can create courses.")
@@ -497,33 +456,14 @@ def create_course_v2(request):
 
 @login_required
 def course_overview_v2(request, course_id):
-    course = get_object_or_404(Course, id=course_id)
+    course = get_object_or_404(Course.objects.current(), id=course_id)
     context = {'course': course}
     if not request.user.is_professor:
         applied_course_ids = list(
-            Application.objects.filter(student=request.user).values_list('course_id', flat=True)
+            Application.objects.current().filter(student=request.user).values_list('course_id', flat=True)
         )
         context['applied_course_ids'] = applied_course_ids
-        assigned_course = request.user.course_working_for.first()
-        current_term = (assigned_course.term or "").strip() if assigned_course else ""
-        if not current_term:
-            t = Course.objects.order_by('-term').values_list('term', flat=True).first()
-            current_term = (t or "").strip()
-        counted = [
-            ApplicationStatus.PENDING.value,
-            ApplicationStatus.ACCEPTED.value,
-            ApplicationStatus.CONFIRMED.value,
-        ]
-        apps_this_term = (
-            Application.objects.filter(
-                student=request.user,
-                course__term__iexact=current_term,
-                status__in=counted,
-            ).count()
-            if current_term
-            else 0
-        )
-        context['student_can_apply'] = not (apps_this_term >= 5 or request.user.is_ta())
+        context['student_can_apply'] = request.user.can_apply()
     else:
         context['applied_course_ids'] = []
         context['student_can_apply'] = False
@@ -531,10 +471,11 @@ def course_overview_v2(request, course_id):
 
 
 @login_required
+@semester_write
 def add_course_question_v2(request, course_id):
     if request.method != 'POST':
         return redirect('course_overview', course_id=course_id)
-    course = get_object_or_404(Course, id=course_id)
+    course = get_object_or_404(Course.objects.current(), id=course_id)
     if not (request.user.is_superuser or request.user == course.professor):
         messages.error(request, "Only the course professor can manage questions.")
         return redirect('course_overview', course_id=course_id)
@@ -561,10 +502,11 @@ def add_course_question_v2(request, course_id):
 
 
 @login_required
+@semester_write
 def delete_course_question_v2(request, course_id, question_id):
     if request.method != 'POST':
         return redirect('course_overview', course_id=course_id)
-    course = get_object_or_404(Course, id=course_id)
+    course = get_object_or_404(Course.objects.current(), id=course_id)
     if not (request.user.is_superuser or request.user == course.professor):
         messages.error(request, "Only the course professor can manage questions.")
         return redirect('course_overview', course_id=course_id)
@@ -578,10 +520,11 @@ def delete_course_question_v2(request, course_id, question_id):
 
 
 @login_required
+@semester_write
 def edit_course_v2(request, course_id):
     if not request.user.is_superuser:
         return redirect('course_overview', course_id=course_id)
-    course = get_object_or_404(Course, id=course_id)
+    course = get_object_or_404(Course.objects.current(), id=course_id)
     page_number = request.GET.get('page', 1)
     if request.method == 'POST':
         form = CourseForm(request.POST, instance=course)
@@ -599,6 +542,7 @@ def edit_course_v2(request, course_id):
 
 
 @login_required
+@semester_write
 def upload_courses_v2(request):
     if not request.user.is_superuser:
         messages.error(request, "Only admins can upload courses.")
@@ -609,104 +553,18 @@ def upload_courses_v2(request):
         if excel_file:
             upload_view = UploadView()
             upload_view.request = request
-            upload_view.process_excel_file(excel_file)
+            try:
+                with transaction.atomic():
+                    upload_view.process_excel_file(excel_file)
+            except Semester.DoesNotExist:
+                messages.error(request, "Every Term must match an active semester. No courses imported.")
+                return redirect('upload_courses')
             messages.success(request, "Successfully uploaded courses from Excel file.")
         else:
             messages.error(request, "Please select an Excel file to upload.")
         return redirect('courses')
 
     return render(request, 'upload_courses.html')
-
-@login_required
-def close_semester_v2(request):
-    if not request.user.is_superuser:
-        messages.error(request, "Only admins can close the semester.")
-        return redirect('courses')
-
-    if request.method == 'POST':
-        # "Close semester" is implemented as a system-wide course close:
-        # - `status=False` blocks student applications (`apply_to_course_v2` checks `course.status`)
-        # - `is_active=False` hides courses from professor/student course pickers
-        #
-        # We additionally notify professors so they can leave optional TA evaluations.
-        open_courses = list(
-            Course.objects.filter(status=True)
-            .select_related("professor")
-            .prefetch_related("current_tas")
-        )
-
-        # Close all courses for the semester (the other way courses close; the other is full TA capacity)
-        Course.objects.all().update(is_active=False, status=False)
-
-        if not open_courses:
-            messages.success(request, "Successfully closed all courses for the semester.")
-            return redirect('courses')
-
-        # Map: professor_id -> {prof, pairs[(ta_id, course_id)]}
-        professor_to_pairs = {}
-        ta_ids = set()
-        closed_course_ids = {c.id for c in open_courses}
-
-        for course in open_courses:
-            professor = course.professor
-            if not professor:
-                continue
-            bucket = professor_to_pairs.setdefault(professor.id, {"prof": professor, "pairs": []})
-            for ta in course.current_tas.all():
-                bucket["pairs"].append((ta.id, course.id))
-                ta_ids.add(ta.id)
-
-        # Only notify professors who actually have at least one TA in a course being closed.
-        if not professor_to_pairs:
-            messages.success(request, "Successfully closed all courses for the semester.")
-            return redirect('courses')
-
-        existing_evals = set(
-            TAEvaluation.objects.filter(
-                reviewer_id__in=list(professor_to_pairs.keys()),
-                ta_id__in=list(ta_ids),
-                course_id__in=list(closed_course_ids),
-            ).values_list("reviewer_id", "ta_id", "course_id")
-        )
-
-        for professor_id, bucket in professor_to_pairs.items():
-            professor = bucket["prof"]
-            pairs = bucket["pairs"]
-            if not pairs:
-                continue
-
-            # Prefer a link to a missing evaluation; if all are already reviewed, fall back to the first pair.
-            missing_pair = next(
-                ((ta_id, course_id) for (ta_id, course_id) in pairs if (professor_id, ta_id, course_id) not in existing_evals),
-                None,
-            )
-            link_ta_id, link_course_id = missing_pair or pairs[0]
-
-            target_url = (
-                f"{reverse('evaluations:create')}?ta_id={link_ta_id}&course_id={link_course_id}"
-            )
-
-            create_notification(
-                user=professor,
-                title="TA evaluations requested (optional written feedback)",
-                target_url=target_url,
-            )
-
-            if professor.email:
-                send_notification_email(
-                    subject="TA Evaluation Request",
-                    recipients=professor.email,
-                    message_lines=[
-                        f"Dear {professor.get_full_name()},",
-                        "The semester has been closed. Please leave TA evaluations for your TAs below.",
-                        f"Review link: {app_site_absolute_url(target_url)}",
-                        "Written feedback is optional.",
-                    ],
-                )
-
-        messages.success(request, "Successfully closed all courses for the semester and prompted professors to complete TA evaluations.")
-
-    return redirect('courses')
 
 
 BC_NEW_HIRES_URL = "https://www.bc.edu/content/bc-web/offices/student-services/student-employment/new-hires.html"
@@ -724,7 +582,7 @@ ONBOARDING_STEPS = [
 
 def _build_onboarding_rows():
     """Return a list of dicts — one per TA — with their onboarding status."""
-    tas = User.objects.filter(course_working_for__isnull=False).distinct().order_by('last_name', 'first_name')
+    tas = User.objects.filter(course_working_for__in=Course.objects.current()).distinct().order_by('last_name', 'first_name')
     rows = []
     for ta in tas:
         try:
@@ -742,7 +600,7 @@ def _build_onboarding_rows():
             if done:
                 completed += 1
             steps.append({'label': label, 'done': done})
-        course = ta.course_working_for.first()
+        course = ta.course_working_for.current().first()
         rows.append({
             'user': ta,
             'course': course,
@@ -859,7 +717,7 @@ def _get_export_queryset(request):
     status_filter = request.GET.get('status', '')
     class_type_filter = request.GET.get('class_type', '')
     course_level = request.GET.get('course_level', '')
-    courses = Course.objects.all().order_by('course')
+    courses = Course.objects.current().order_by('course')
     if query:
         courses = courses.filter(
             Q(course__icontains=query) |
@@ -868,7 +726,7 @@ def _get_export_queryset(request):
             Q(instructor_last_name__icontains=query)
         )
     if term_filter:
-        courses = courses.filter(term__iexact=term_filter)
+        courses = courses.filter(semester__name__iexact=term_filter)
     if professor_id:
         courses = courses.filter(professor_id=professor_id)
     if status_filter == 'active':
@@ -947,17 +805,12 @@ def export_schedule(request):
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
     return response
 
-# Statuses that count toward the 5-application-per-term limit (Rejected/Withdrawn do not count)
-APPLICATION_LIMIT_COUNTED_STATUSES = [
-    ApplicationStatus.PENDING.value,
-    ApplicationStatus.ACCEPTED.value,
-    ApplicationStatus.CONFIRMED.value,
-]
 
 
 @login_required
+@semester_write
 def apply_to_course_v2(request, course_id):
-    course = get_object_or_404(Course, id=course_id)
+    course = get_object_or_404(Course.objects.current(), id=course_id)
 
     # Closed courses do not accept applications
     if not course.status:
@@ -969,12 +822,12 @@ def apply_to_course_v2(request, course_id):
         messages.error(request, "Professors cannot apply for TA positions.")
         return redirect('courses')
 
-    if hasattr(request.user, 'is_ta') and request.user.is_ta():
+    if request.user.has_position():
         messages.error(request, "You are already a TA for a course.")
         return redirect('courses')
 
     # Check if already applied to this course
-    if Application.objects.filter(student=request.user, course=course).exists():
+    if Application.objects.current().filter(student=request.user, course=course).exists():
         messages.warning(request, "You have already applied to this course.")
         return redirect('courses')
 
@@ -987,19 +840,7 @@ def apply_to_course_v2(request, course_id):
         )
         return redirect("student_profile")
 
-    def count_applications_for_term(student, term):
-        if not term:
-            return 0
-        norm_term = term.strip()
-        return Application.objects.filter(
-            student=student,
-            course__term__iexact=norm_term,
-            status__in=APPLICATION_LIMIT_COUNTED_STATUSES,
-        ).count()
-
-    # Enforce 5-application limit per term: block when they already have 5
-    current_term_count = count_applications_for_term(request.user, course.term)
-    if current_term_count >= 5:
+    if request.user.reached_max_applications():
         if request.method == 'POST':
             return HttpResponse(
                 "You have reached the 5-course application limit for this term.",
@@ -1022,7 +863,7 @@ def apply_to_course_v2(request, course_id):
                 messages.error(request, "You are already a TA for a course.")
                 return redirect('courses')
             # Re-check limit right before save
-            if count_applications_for_term(request.user, course.term) >= 5:
+            if request.user.reached_max_applications():
                 return HttpResponse(
                     "You have reached the 5-course application limit for this term.",
                     status=400,
@@ -1094,6 +935,7 @@ def apply_to_course_v2(request, course_id):
 
 
 @login_required
+@semester_write
 def make_offer_v2(request, application_id):
     if request.method != "POST":
         return redirect("applications")
@@ -1103,7 +945,7 @@ def make_offer_v2(request, application_id):
         return redirect("applications")
 
     app = get_object_or_404(
-        Application.objects.select_related("course", "student"),
+        Application.objects.current().select_related("course", "student"),
         id=application_id,
     )
     course = app.course
@@ -1117,10 +959,13 @@ def make_offer_v2(request, application_id):
         messages.error(request, "You can only make an offer for a pending application.")
         return redirect("applications")
 
-    if Offer.objects.filter(application=app).exists():
+    if Offer.objects.current().filter(application=app).exists():
         messages.error(request, "An offer has already been sent for this application.")
         return redirect("applications")
 
+    if not course.status or app.student.has_position():
+        messages.error(request, "Course closed or student already assigned.")
+        return redirect("applications")
     if not course.has_ta_offer_capacity():
         messages.error(
             request,
@@ -1130,15 +975,15 @@ def make_offer_v2(request, application_id):
         return redirect("applications")
 
     with transaction.atomic():
-        app_locked = Application.objects.select_for_update().select_related("student").get(pk=app.pk)
+        app_locked = Application.objects.current().select_for_update().select_related("student").get(pk=app.pk)
         if app_locked.status != ApplicationStatus.PENDING.value:
             messages.error(request, "You can only make an offer for a pending application.")
             return redirect("applications")
-        if Offer.objects.filter(application=app_locked).exists():
+        if Offer.objects.current().filter(application=app_locked).exists():
             messages.error(request, "An offer has already been sent for this application.")
             return redirect("applications")
         course_locked = Course.objects.select_for_update().get(pk=app_locked.course_id)
-        used = course_locked.current_tas.count() + Offer.objects.filter(
+        used = course_locked.current_tas.count() + Offer.objects.current().filter(
             course=course_locked, status=OfferStatus.PENDING.value
         ).count()
         if not course_locked.num_tas or used >= course_locked.num_tas:
@@ -1181,14 +1026,17 @@ def make_offer_v2(request, application_id):
     return redirect("applications")
 
 @login_required
+@semester_write
 def reject_application_v2(request, application_id):
     if not (request.user.is_professor or request.user.is_superuser):
         messages.error(request, "Only professors or admins can reject applications.")
         return redirect('applications')
 
-    app = get_object_or_404(Application, id=application_id)
+    app = get_object_or_404(Application.objects.current(), id=application_id)
 
     # Step 1: Show rejection form (serves as the warning/confirmation)
+    if not request.user.is_superuser and app.course.professor_id != request.user.pk:
+        return HttpResponse(status=403)
     if request.method == "GET":
         return render(request, "application_reject.html", {"app": app})
 
@@ -1227,10 +1075,11 @@ def reject_application_v2(request, application_id):
     return redirect("application_detail", application_id=app.id)
 
 @login_required
+@semester_write
 def withdraw_application_v2(request, application_id):
     if request.method != 'POST':
         return redirect('application_detail', application_id=application_id)
-    app = get_object_or_404(Application, id=application_id)
+    app = get_object_or_404(Application.objects.current(), id=application_id)
     if request.user != app.student:
         messages.error(request, "You are not authorized to withdraw this application.")
         return redirect('applications')
@@ -1261,9 +1110,10 @@ def withdraw_application_v2(request, application_id):
 
 
 @login_required
+@semester_write
 def edit_application_v2(request, application_id):
     """Allow students to edit their own application (additional_information) when PENDING or ACCEPTED."""
-    app = get_object_or_404(Application, id=application_id)
+    app = get_object_or_404(Application.objects.current(), id=application_id)
     if request.user != app.student:
         messages.error(request, "You are not authorized to edit this application.")
         return redirect('applications')
@@ -1334,39 +1184,29 @@ def edit_application_v2(request, application_id):
 
 
 @login_required
+@semester_write
 def accept_offer_v2(request, offer_id):
     if request.method == 'POST':
-        offer = get_object_or_404(Offer, id=offer_id)
+        offer = get_object_or_404(Offer.objects.current(), id=offer_id)
         if request.user != offer.recipient:
             messages.error(request, "You are not authorized to accept this offer.")
             return redirect('offers')
-        # Exactly one TA assignment: block a second offer if already assigned elsewhere
-        if offer.recipient.is_ta() and not offer.recipient.course_working_for.filter(
-            pk=offer.course.pk
-        ).exists():
-            messages.error(
-                request,
-                "You are already a TA for another course. You can only hold one TA position at a time.",
-            )
+        if (offer.status != OfferStatus.PENDING.value or not offer.course.status
+                or offer.application.status != ApplicationStatus.ACCEPTED.value
+                or request.user.has_position()):
+            messages.error(request, "This offer is no longer available or you already have a position.")
             return redirect('offers')
-        with transaction.atomic():
-            offer.accept()
-            # Withdraw all other active applications (any term)
-            Application.objects.filter(
-                student=offer.recipient,
-                status__in=[
-                    ApplicationStatus.PENDING.value,
-                    ApplicationStatus.ACCEPTED.value,
-                ],
-            ).exclude(id=offer.application_id).update(
-                status=ApplicationStatus.WITHDRAWN.value,
-                withdrawal_reason="Accepted a TA offer",
-            )
-            # Reject all other pending offers
-            Offer.objects.filter(
-                recipient=offer.recipient,
-                status=OfferStatus.PENDING.value,
-            ).exclude(id=offer.id).update(status=OfferStatus.REJECTED.value)
+        offer.accept()
+        Application.objects.current().filter(
+            student=offer.recipient,
+            status__in=[ApplicationStatus.PENDING.value, ApplicationStatus.ACCEPTED.value],
+        ).exclude(pk=offer.application_id).update(
+            status=ApplicationStatus.WITHDRAWN.value,
+            withdrawal_reason="Accepted another TA offer",
+        )
+        Offer.objects.current().filter(
+            recipient=offer.recipient, status=OfferStatus.PENDING.value,
+        ).exclude(pk=offer.pk).update(status=OfferStatus.REJECTED.value)
         messages.success(request, f"Congratulations! You are now a TA for {offer.course.course}.")
         create_notification(
             user=offer.recipient,
@@ -1398,12 +1238,15 @@ def accept_offer_v2(request, offer_id):
     return redirect('offers')
 
 @login_required
+@semester_write
 def decline_offer_v2(request, offer_id):
     if request.method == 'POST':
-        offer = get_object_or_404(Offer, id=offer_id)
+        offer = get_object_or_404(Offer.objects.current(), id=offer_id)
         if request.user != offer.recipient:
             messages.error(request, "You are not authorized to decline this offer.")
             return redirect('offers')
+        if offer.status != OfferStatus.PENDING.value:
+            return HttpResponse(status=409)
         offer.reject()
         messages.info(request, f"You have declined the offer for {offer.course.course}.")
         if offer.course.professor:
@@ -1428,6 +1271,7 @@ def decline_offer_v2(request, offer_id):
     return redirect('offers')
 
 @login_required
+@semester_write
 def remove_ta_v2(request, course_id, user_id):
     if request.method != 'POST':
         return redirect('course_overview', course_id=course_id)
@@ -1436,7 +1280,7 @@ def remove_ta_v2(request, course_id, user_id):
         messages.error(request, "Only professors or admins can remove TAs.")
         return redirect('course_overview', course_id=course_id)
 
-    course = get_object_or_404(Course, id=course_id)
+    course = get_object_or_404(Course.objects.current(), id=course_id)
     if request.user.is_professor and not request.user.is_superuser and course.professor_id != request.user.id:
         messages.error(request, "You can only manage your own courses.")
         return redirect('course_overview', course_id=course_id)
@@ -1455,11 +1299,11 @@ def remove_ta_v2(request, course_id, user_id):
             course.status = True
             course.save(update_fields=['status'])
         # Revert the offer to rejected
-        Offer.objects.filter(
+        Offer.objects.current().filter(
             recipient=ta, course=course, status=OfferStatus.ACCEPTED.value
         ).update(status=OfferStatus.REJECTED.value)
         # Revert the application to rejected
-        Application.objects.filter(
+        Application.objects.current().filter(
             student=ta, course=course, status=ApplicationStatus.CONFIRMED.value
         ).update(status=ApplicationStatus.REJECTED.value)
         # Clear the student's assigned course
@@ -1488,6 +1332,7 @@ def remove_ta_v2(request, course_id, user_id):
 
 
 @login_required
+@semester_write
 def delete_course_v2(request, course_id):
     if request.method != 'POST':
         return redirect('course_overview', course_id=course_id)
@@ -1496,7 +1341,7 @@ def delete_course_v2(request, course_id):
         messages.error(request, "Only admins can delete courses.")
         return redirect('courses')
 
-    course = get_object_or_404(Course, id=course_id)
+    course = get_object_or_404(Course.objects.current(), id=course_id)
     course_name = f"{course.course} — {course.course_title}"
 
     with transaction.atomic():
@@ -1505,8 +1350,8 @@ def delete_course_v2(request, course_id):
             ta.course_working_for.remove(course)
         course.current_tas.clear()
         # Delete related offers and applications
-        Offer.objects.filter(course=course).delete()
-        Application.objects.filter(course=course).delete()
+        Offer.objects.current().filter(course=course).delete()
+        Application.objects.current().filter(course=course).delete()
         course.delete()
 
     messages.success(request, f"Course {course_name} has been deleted.")
@@ -1520,9 +1365,9 @@ def _review_queue_nav_for_reviewer(application, user):
     Returns (prev_id, next_id, position_1_based, total) or (None, None, None, None) if N/A.
     """
     if user.is_superuser:
-        qs = Application.objects.all()
+        qs = Application.objects.current()
     elif getattr(user, "is_professor", False) and application.course.professor_id == user.id:
-        qs = Application.objects.filter(course__professor=user)
+        qs = Application.objects.current().filter(course__professor=user)
     else:
         return None, None, None, None
     qs = qs.select_related("student", "course").order_by(*APPLICATIONS_SORT_ORDER)
@@ -1541,7 +1386,7 @@ def _review_queue_nav_for_reviewer(application, user):
 @login_required
 def application_detail_v2(request, application_id):
     app = get_object_or_404(
-        Application.objects.select_related("student", "course", "course__professor"),
+        Application.objects.current().select_related("student", "course", "course__professor"),
         id=application_id,
     )
 
@@ -1588,7 +1433,7 @@ def application_detail_v2(request, application_id):
 @login_required
 def serve_application_resume(request, application_id):
     """Serve the resume snapshot for an application (professor or superuser only)."""
-    app = get_object_or_404(Application, id=application_id)
+    app = get_object_or_404(Application.objects.current(), id=application_id)
     if not (request.user.is_superuser or request.user == app.course.professor):
         messages.error(request, "You are not authorized to view this resume.")
         return redirect('dashboard')
@@ -1617,7 +1462,7 @@ def serve_application_resume(request, application_id):
 @login_required
 def serve_application_applicant_photo(request, application_id):
     """Serve the profile photo snapshot for an application (student owner, course professor, or admin)."""
-    app = get_object_or_404(Application, id=application_id)
+    app = get_object_or_404(Application.objects.current(), id=application_id)
     if not (
         request.user.is_superuser
         or request.user == app.student

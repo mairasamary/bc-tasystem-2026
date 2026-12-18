@@ -1,5 +1,5 @@
 from django import forms
-from .models import Course
+from .models import Course, Semester
 from users.models import CustomUser
 
 
@@ -12,14 +12,14 @@ class CourseForm(forms.ModelForm):
     class Meta:
         model = Course
         fields = [
-            'term', 'class_type', 'course', 'section', 'course_title',
+            'semester', 'class_type', 'course', 'section', 'course_title',
             'professor', 'instructor_first_name', 'instructor_last_name',
             'room_name', 'timeslot',
             'max_enroll', 'room_size', 'num_tas',
             'description',
         ]
         widgets = {
-            'term': forms.TextInput(attrs={'class': TAILWIND_INPUT, 'placeholder': 'e.g. Fall 2025'}),
+            'semester': forms.Select(attrs={'class': TAILWIND_SELECT}),
             'class_type': forms.Select(attrs={'class': TAILWIND_SELECT}, choices=[
                 ('Lecture', 'Lecture'),
                 ('Discussion', 'Discussion'),
@@ -53,6 +53,8 @@ class CourseForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields['semester'].queryset = Semester.objects.filter(is_active=True)
+        self.fields['semester'].disabled = not self.instance._state.adding
         self.fields['professor'].queryset = CustomUser.objects.filter(professor=True).order_by('last_name', 'first_name')
         self.fields['professor'].required = False
         self.fields['class_type'] = forms.ChoiceField(

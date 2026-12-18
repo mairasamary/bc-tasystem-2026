@@ -51,10 +51,10 @@ user_type_display.short_description = 'User type'
 
 def ta_status_display(obj):
     """Display TA status and which courses they're TA for."""
-    if obj.course_working_for.exists():
-        courses = obj.course_working_for.all()[:3]
+    if obj.course_working_for.current().exists():
+        courses = obj.course_working_for.current().all()[:3]
         names = ', '.join(str(c) for c in courses)
-        more = obj.course_working_for.count() - 3
+        more = obj.course_working_for.current().count() - 3
         if more > 0:
             names += f' (+{more} more)'
         return format_html('<span style="color: green;">✓ TA</span> — {}', names)
@@ -67,6 +67,14 @@ ta_status_display.short_description = 'TA status'
 class CourseTAInline(admin.TabularInline):
     """Inline to assign courses this user is a TA for."""
     model = Course.current_tas.through
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(course__in=Course.objects.current())
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == 'course':
+            kwargs['queryset'] = Course.objects.current()
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
     fk_name = 'customuser'
     extra = 0
     verbose_name = 'TA assignment'

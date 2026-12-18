@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block content %}
+<a href="{% url 'semesters' %}" class="underline">Back to semesters</a>
+<h1 class="text-2xl font-semibold my-6">{{ semester }} · Read-only records</h1>
+<div class="card-pro rounded-lg p-6 space-y-4">
+<h2 class="font-bold">Courses</h2>
+{% for c in courses %}<p>{{ c }} · {{ c.current_tas.count }} assigned</p>{% empty %}No courses{% endfor %}
+<h2 class="font-bold">Applications</h2>
+{% for a in apps %}<p>{{ a.course }} · {{ a.student.email }} · {{ a.get_status }}</p>{% empty %}No applications{% endfor %}
+<h2 class="font-bold">Offers</h2>
+{% for o in offers %}<p>{{ o.course }} · {{ o.recipient.email }} · {{ o.get_status }}</p>{% empty %}No offers{% endfor %}
+</div>
+{% endblock %}

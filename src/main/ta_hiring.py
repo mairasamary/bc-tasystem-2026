@@ -80,7 +80,7 @@ def reject_pending_applications_when_course_filled(course):
     if not course.num_tas or course.current_tas.count() < course.num_tas:
         return
     feedback = "All TA positions for this course have been filled."
-    pending = Application.objects.filter(
+    pending = Application.objects.current().filter(
         course=course,
         status=ApplicationStatus.PENDING.value,
     ).select_related("student")

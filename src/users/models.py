@@ -87,30 +87,37 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
     def is_student(self):
         return not self.professor
 
+    def application_count(self):
+        from applications.models import ApplicationStatus
+        counted = self.applications.current().filter(status__in=[
+            ApplicationStatus.PENDING.value, ApplicationStatus.ACCEPTED.value,
+            ApplicationStatus.CONFIRMED.value,
+        ])
+        lectures = counted.filter(course__class_type='Lecture').count()
+        others = counted.exclude(course__class_type='Lecture')
+        return lectures + others.values('course__course').distinct().count()
+
     def reached_max_applications(self):
-        lecture_application_count = self.applications.filter(
-            course__class_type='Lecture').count()
-
-        non_lecture_applications = self.applications.exclude(
-            course__class_type='Lecture')
-        non_lecture_class_names = non_lecture_applications.values_list(
-            'course__course', flat=True)
-        non_lecture_count = len(set(non_lecture_class_names))
-
-        total_applications = lecture_application_count + non_lecture_count
-
-        return total_applications >= 5
+        return self.application_count() >= 5
 
     def already_applied_to_course(self, course):
-        return self.applications.filter(course=course).exists()
+        return self.applications.current().filter(course=course).exists()
 
     def is_ta(self):
-        return self.course_working_for.exists()
+        return self.course_working_for.current().exists()
+
+    def has_position(self):
+        from offers.models import OfferStatus
+        return self.is_ta() or self.offer_recipient.current().filter(
+            status=OfferStatus.ACCEPTED.value).exists()
+
+    def can_apply(self):
+        return not self.has_position() and not self.reached_max_applications()
 
     @property
     def has_ta_assignment(self):
         """True if the user is assigned as a TA for at least one course (template-friendly)."""
-        return self.course_working_for.exists()
+        return self.is_ta()
 
     def has_been_ta_before(self) -> bool:
         """
@@ -124,7 +131,7 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
         from offers.models import Offer, OfferStatus
 
         qs = Offer.objects.filter(recipient=self, status=OfferStatus.ACCEPTED.value)
-        current_course_ids = list(self.course_working_for.values_list("id", flat=True))
+        current_course_ids = list(self.course_working_for.current().values_list("id", flat=True))
         if current_course_ids:
             qs = qs.exclude(course__id__in=current_course_ids)
         return qs.exists()

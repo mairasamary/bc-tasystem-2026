@@ -1,6 +1,6 @@
 from django.views import View
 from django.shortcuts import render, redirect
-from .models import Course
+from .models import Course, Semester
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from openpyxl import load_workbook
 from users.models import CustomUser as User
@@ -134,7 +134,7 @@ class UploadView(LoginRequiredMixin, UserPassesTestMixin, View):
         num_tas = 1 if num_tas == 0 else num_tas
 
         new_class = Course.objects.create(
-            term=row_data.get("term"),
+            semester=Semester.objects.get(is_active=True, name__iexact=' '.join(str(row_data['term']).split())),
             class_type=class_type,
             course=row_data.get("course"),
             section=row_data.get("section"),

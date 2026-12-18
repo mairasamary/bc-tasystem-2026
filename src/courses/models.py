@@ -5,9 +5,40 @@ from django.db.models import Q
 import uuid
 
 
-class Course(models.Model):
+class Semester(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    term = models.CharField(max_length=100)
+    name = models.CharField(max_length=100, unique=True)
+    start_date = models.DateField(null=True, blank=True)
+    end_date = models.DateField(null=True, blank=True)
+    is_current = models.BooleanField(default=False)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ['-start_date', 'name']
+        constraints = [
+            models.UniqueConstraint(fields=['is_current'], condition=Q(is_current=True),
+                                    name='one_current_semester'),
+            models.CheckConstraint(check=Q(is_current=False) | Q(is_active=True),
+                                   name='current_semester_active'),
+            models.CheckConstraint(check=Q(end_date__gte=models.F('start_date')),
+                                   name='semester_dates_ordered'),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class CourseQuerySet(models.QuerySet):
+    def current(self):
+        return self.filter(is_active=True, semester__is_current=True,
+                           semester__is_active=True).select_related('semester')
+
+
+class Course(models.Model):
+    objects = CourseQuerySet.as_manager()
+    semester = models.ForeignKey(Semester, on_delete=models.PROTECT, related_name='courses')
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     class_type = models.CharField(max_length=100)
     course = models.CharField(max_length=100)
     section = models.CharField(max_length=100)
@@ -31,6 +62,10 @@ class Course(models.Model):
 
     has_discussions = models.BooleanField(default=False)
 
+    @property
+    def term(self):
+        return self.semester.name
+
     def __str__(self):
         return f"{self.course_title} ({self.section}) - {self.class_type}"
 
@@ -51,7 +86,7 @@ class Course(models.Model):
         """Seats already assigned plus offers awaiting a student response (counts toward offer cap)."""
         from offers.models import Offer, OfferStatus
 
-        return self.current_tas.count() + Offer.objects.filter(
+        return self.current_tas.count() + Offer.objects.current().filter(
             course=self, status=OfferStatus.PENDING.value
         ).count()
 
