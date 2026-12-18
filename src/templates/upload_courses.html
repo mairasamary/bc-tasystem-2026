@@ -26,6 +26,10 @@
         <p class="text-sm text-gray-500 mb-4">
             Upload an Excel file (.xlsx) with columns: Term, Class Type, Course, Section, Course Title, Instructor, Room, Timeslot, Max Enrollment, Room Size.
         </p>
+        <p class="text-sm text-gray-600 mb-4">
+            Repeated uploads skip existing courses with the same semester, course code,
+            section and class type. Edit existing courses separately to change their details.
+        </p>
         <form method="post" enctype="multipart/form-data">
             {% csrf_token %}
             <div class="mb-4">

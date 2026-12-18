@@ -555,11 +555,13 @@ def upload_courses_v2(request):
             upload_view.request = request
             try:
                 with transaction.atomic():
-                    upload_view.process_excel_file(excel_file)
+                    added, duplicates, excluded = upload_view.process_excel_file(excel_file)
             except Semester.DoesNotExist:
                 messages.error(request, "Every Term must match an active semester. No courses imported.")
                 return redirect('upload_courses')
-            messages.success(request, "Successfully uploaded courses from Excel file.")
+            report = messages.success if added else messages.info
+            report(request, f"Courses added: {added}. Duplicates skipped: {duplicates}. "
+                            f"Excluded lectures: {excluded}. Existing courses were left unchanged.")
         else:
             messages.error(request, "Please select an Excel file to upload.")
         return redirect('courses')

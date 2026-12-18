@@ -9,7 +9,13 @@ from django.views.generic import ListView, DetailView
 from django.contrib import messages
 from users.instructor_data import instructors
 
-from random import randint
+from django.db import transaction
+
+
+def course_key(code, section, class_type):
+    """A section can have different class types in the same semester."""
+    return tuple(" ".join(str(value).split()).casefold()
+                 for value in (code, section, class_type))
 
 
 class UploadView(LoginRequiredMixin, UserPassesTestMixin, View):
@@ -23,6 +29,7 @@ class UploadView(LoginRequiredMixin, UserPassesTestMixin, View):
         messages.success(self.request, "Successfully Uploaded Excel File")
         return render(request, "upload.html")
 
+    @transaction.atomic
     def process_excel_file(self, excel_file):
         workbook = load_workbook(excel_file)
         sheet = workbook.active
@@ -30,12 +37,36 @@ class UploadView(LoginRequiredMixin, UserPassesTestMixin, View):
         header_row = next(rows, None)
         header_map = self.build_header_map(header_row)
 
+        # Serialize imports before reading the catalog, including concurrent uploads.
+        semesters = {
+            " ".join(term.name.split()).casefold(): term
+            for term in Semester.objects.select_for_update().filter(is_active=True).order_by("pk")
+        }
+        existing = {}
+        added = duplicates = excluded = 0
         for row in rows:
-            row_data = self.parse_row_data(row, header_map)
-            if not row_data.get("term"):
+            data = self.parse_row_data(row, header_map)
+            if not data["term"]:
                 continue
-            instructor = self.get_or_create_instructor(row_data)
-            self.create_course(row_data, instructor)
+            term = " ".join(str(data["term"]).split()).casefold()
+            semester = semesters.get(term)
+            if semester is None:
+                raise Semester.DoesNotExist
+            if term not in existing:
+                catalog = semester.courses.filter(is_active=True).values_list(
+                    "course", "section", "class_type"
+                )
+                existing[term] = {course_key(*fields) for fields in catalog}
+            key = course_key(data["course"], data["section"], data["class_type"])
+            if key in existing[term]:
+                duplicates += 1
+                continue
+            if self.create_course(data, semester):
+                existing[term].add(key)
+                added += 1
+            else:
+                excluded += 1
+        return added, duplicates, excluded
 
     def build_header_map(self, header_row):
         if not header_row:
@@ -115,7 +146,7 @@ class UploadView(LoginRequiredMixin, UserPassesTestMixin, View):
 
         return instructor
 
-    def create_course(self, row_data, instructor):
+    def create_course(self, row_data, semester):
         excluded_lectures = [
             "Computer Science I",
             "Computer Science II",
@@ -133,8 +164,9 @@ class UploadView(LoginRequiredMixin, UserPassesTestMixin, View):
 
         num_tas = 1 if num_tas == 0 else num_tas
 
-        new_class = Course.objects.create(
-            semester=Semester.objects.get(is_active=True, name__iexact=' '.join(str(row_data['term']).split())),
+        instructor = self.get_or_create_instructor(row_data)
+        return Course.objects.create(
+            semester=semester,
             class_type=class_type,
             course=row_data.get("course"),
             section=row_data.get("section"),
@@ -149,7 +181,6 @@ class UploadView(LoginRequiredMixin, UserPassesTestMixin, View):
             description=course_title,  # TODO: Add description
             professor=instructor,
         )
-        instructor.courses.add(new_class)
 
     def generate_eagleid(self):
         eagleid = randint(10000000, 99999999)

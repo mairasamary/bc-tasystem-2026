@@ -186,3 +186,34 @@ class SemesterTests(TestCase):
         self.apps[0].is_active = False
         self.apps[0].save()
         self.assertTrue(course.has_ta_offer_capacity())
+
+    def test_duplicate_course_import(self):
+        from io import BytesIO
+        from openpyxl import Workbook
+        self.client.force_login(self.admin)
+        book = Workbook()
+        book.active.append(['Term', 'Type', 'Course', 'Section', 'Course Title',
+                            'Instructors', 'RoomName', 'TimeSlot', 'MaxEnroll', 'RoomSize'])
+        for term, kind, code, section in [
+            ('Fall 2026', 'Lecture', 'CS100', '01'),
+            ('fall  2026', ' lecture ', ' cs100 ', '01'),
+            ('Fall 2026', 'Lecture', 'CS100', '02'),
+            ('Fall 2026', 'Lab', 'CS100', '01'),
+            ('Spring 2027', 'Lecture', 'CS100', '01'),
+        ]:
+            book.active.append([term, kind, code, section, 'Sample', 'Lee, Pat', '101', 'MW', 20, 25])
+
+        def upload():
+            data = BytesIO()
+            book.save(data)
+            data.seek(0)
+            data.name = 'classes.xlsx'
+            return self.client.post(reverse('upload_courses'), {'excel_file': data}, follow=True)
+
+        self.assertContains(upload(), 'Courses added: 4. Duplicates skipped: 1.')
+        catalog = Course.objects.filter(course='CS100')
+        ids = set(catalog.values_list('pk', flat=True))
+        catalog.update(room_name='Edited', status=False)
+        self.assertContains(upload(), 'Courses added: 0. Duplicates skipped: 5.')
+        self.assertEqual(set(catalog.values_list('pk', flat=True)), ids)
+        self.assertEqual(catalog.filter(room_name='Edited', status=False).count(), 4)
