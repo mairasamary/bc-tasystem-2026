@@ -166,3 +166,5 @@ No license specified.
 ## Release preparation
 
 See [Semester release and rollback](RELEASE.md) for backups, an offline migration rehearsal, change controls and rollback.
+
+For scheduled backups and isolated recovery tests, see [nightly operations](OPERATIONS.md#nightly-backups-and-post-launch-rehearsal).

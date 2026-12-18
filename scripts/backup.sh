@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Read-only Docker backup. Run as the backup owner, not as root.
+# Run as the backup owner or the dedicated system service.
 set -euo pipefail
 umask 077
 project=${TA_PROJECT:-bc-tasystem-2024}

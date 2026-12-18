@@ -34,7 +34,7 @@ sudo docker ps -a --filter name=bc-tasystem --format '{{.Names}} {{.Status}}'
 sudo docker inspect --format '{{.Name}} {{.Image}} {{range .Mounts}}{{.Name}} {{end}}' bc-tasystem-2026-live-db-1 bc-tasystem-2026-live-web-1
 ```
 
-**Always set TA_PROJECT.** The original helpers default to 2024. The following works with a running or stopped web container and a running database. Keep the printed directory. This is an on-demand backup, not a scheduled job.
+**Always set TA_PROJECT.** The original helpers default to 2024. The following works with a running or stopped web container and a running database. Keep the printed directory. This command runs once. See the nightly backup section for the independent timer.
 
 ```bash
 TA_PROJECT=bc-tasystem-2026-live bash scripts/backup.sh
@@ -123,3 +123,33 @@ Wait for healthy web, then run `live start caddy`. Repeat the checks above and v
 ## Renewal and follow-up
 
 The 2026 proxy uses a separate full-chain file. When campus renews the certificate, rebuild that bundle with the new leaf and required intermediates, verify hostname, expiry and key pairing, validate Caddy, then reload or recreate the proxy under change control. A replacement of the old leaf alone will not update the live bundle. Verify HTTPS from a clean client. Keep the shared certificate directory available even after retiring the old installation.
+
+## Nightly backups and post-launch rehearsal
+
+The release tag `v2026.1.0` identifies the application code deployed at cutover. The later main branch adds operating procedures and tools. Use a separate reviewed checkout for maintenance tools. Do not pull over the production checkout.
+
+On a Linux Docker host using systemd, review `scripts/install-nightly.sh` and `scripts/backup.sh` before running `sudo bash scripts/install-nightly.sh` once. It refuses to replace existing files, runs a backup first, and enables the timer after verifying that backup. The service uses a root-owned script and the production project explicitly. It does not depend on an interactive sudo session. The timer runs daily at 02:15 server local time, with catch-up after downtime. A live backup does not freeze uploads or database writes. Use the incident freeze for a synchronized rollback point.
+
+```bash
+sudo systemctl list-timers --all bc-ta-2026-live-backup.timer
+sudo systemctl show bc-ta-2026-live-backup.service -p Result -p ExecMainStatus
+sudo journalctl -u bc-ta-2026-live-backup.service -n 25 --no-pager
+sudo du -sh /var/backups/bc-ta-2026-live-backup
+df -h /var
+```
+
+Check the last successful run and available disk space daily. If the service fails, inspect the journal and any partial directory, address the cause, then run `sudo systemctl start bc-ta-2026-live-backup.service` and check again. To pause future runs without removing archives use `sudo systemctl disable --now bc-ta-2026-live-backup.timer`. Resume with `sudo systemctl enable --now bc-ta-2026-live-backup.timer`. Changing the repository script does not update the installed copy.
+
+The timer does not delete files, send alerts, encrypt archives or transfer them off-host. Arrange approved retention, independent protected copies and failure monitoring. Each successful backup has its own private directory under `/var/backups/bc-ta-2026-live-backup`. Protect the archives as student records.
+
+### Verify a current backup on an authorized Mac
+
+Run `bash scripts/fetch-live.sh` to take a separate current backup and download it, or use a verified copy from the timer. With the matching application code and Docker available, run the following from the checkout containing the recovery scripts. Substitute the actual expected current term when it changes.
+
+```bash
+docker build -f Dockerfile.prod -t ta-semester-preflight:local .
+read -r -p 'Local live backup directory > ' BACKUP
+bash scripts/rehearse-live.sh "${BACKUP:?}" "Spring 2027"
+```
+
+The rehearsal checks checksums, restores PostgreSQL and media in temporary containers with no external networking, checks five manifest counts, confirms the current semester and schema, checks file references and exercises 14 role pages. It suppresses delivery and uses test sessions. It does not contact Google or verify SMTP. A failure due to concurrent changes needs investigation and another backup. Do not apply migrations to make a mismatched rehearsal pass.
