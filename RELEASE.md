@@ -12,6 +12,14 @@
 - Test Google login, callback, POST logout and a controlled notification to an approved test mailbox on a private staging hostname before approving cutover. The automated rehearsal deliberately bypasses external identity providers and suppresses delivery. Check Google callback registration for the staging and live origins. Confirm whether institutional account restrictions are required.
 - Agree on the target semester and maintenance window, pause scheduled writers, arrange a maintenance page or upstream access restriction, and designate who authorizes reopening. Keep sufficient disk space for both installations plus two backups.
 
+### Campus TLS and access checks
+
+Before changing existing file permissions, confirm the environment file owner, directory traversal rights, ACLs and which service identities need to read it. Have the owner restrict access and assess any prior exposure. Do not print environment values or run plain `docker compose config` in shared terminals. Use `config -q`.
+
+For campus-managed certificates the commands in section 4 include `docker-compose.campus.yml`. In the new private environment set TLS_CERT_DIR to the approved absolute directory on the server and TLS_CHAIN_FILE and TLS_KEY_FILE to filenames within it. The directory must contain only the relevant certificate material and be readable by the proxy. Confirm how renewal and proxy reload will work. Keep private keys outside the checkout. The override uses a read-only mount. For automatic TLS only, omit the campus override and configure LETSENCRYPT_EMAIL.
+
+Validate with the real chain before switching traffic. Verify a synthetic upload is inaccessible through the public media path and accessible only through the authorized application view. Do not probe student files. Confirm the configured public origin and registered callback ending in /oauth/google/callback. Exercise disabled and active test users and check that a synthetic notification reaches only the approved mailbox. Leave delivery disabled until authorized.
+
 ## 2. Back up without stopping the live site
 
 Run as the server backup owner with Docker permission or interactive sudo. Use the 2026 scripts even while the old project is running.
@@ -48,7 +56,7 @@ Do not run this section on the old checkout. Use Bash on the server. Confirm the
 ```bash
 set -euo pipefail
 cd ~/bc-tasystem-2026
-candidate() { docker compose -p bc-tasystem-2026 -f docker-compose.prod.yml "$@"; }
+candidate() { docker compose -p bc-tasystem-2026 -f docker-compose.prod.yml -f docker-compose.campus.yml "$@"; }
 candidate config -q
 candidate build web
 candidate up -d db

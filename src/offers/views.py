@@ -7,15 +7,12 @@ from django.views.generic import (
 )
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.contrib.messages.views import SuccessMessageMixin
-from django.core.mail import EmailMultiAlternatives
-from django.template.loader import render_to_string
-from django.utils.html import strip_tags
 from applications.models import Application, ApplicationStatus
 from courses.models import Course
 from django.urls import reverse
 from django.contrib import messages
 from django.conf import settings
-from main.utils import app_site_absolute_url
+from main.utils import app_site_absolute_url, send_notification_email
 from django.shortcuts import redirect
 from django.db import transaction
 from .models import Offer, OfferStatus
@@ -185,7 +182,7 @@ class OfferAcceptView(
         subject = f"TA Offer Update for {course.instructor_first_name} {course.instructor_last_name}"
         message = [
             f"Dear {course.instructor_first_name} {course.instructor_last_name}",
-            f"The student has accepted your offer. You can view the status of {course} here: http://cscigpu03.bc.edu:8080{url}",
+            f"The student has accepted your offer. You can view the status of {course} here: {app_site_absolute_url(url)}",
         ]
         if course.professor and course.professor.email:
             recipients = course.professor.email
@@ -236,7 +233,7 @@ class OfferRejectView(
         subject = f"TA Offer Update for {course.instructor_first_name} {course.instructor_last_name}"
         message = [
             f"Dear {course.instructor_first_name} {course.instructor_last_name}",
-            f"The student has declined your offer. You can view the status of {course} here: http://cscigpu03.bc.edu:8080{url}",
+            f"The student has declined your offer. You can view the status of {course} here: {app_site_absolute_url(url)}",
         ]
         if course.professor and course.professor.email:
             recipients = course.professor.email
@@ -256,36 +253,5 @@ class OfferRejectView(
 
 
 def send_html_email(subject, recipients, message):
-    """
-    Send an HTML email for offer accept/reject notifications.
-    Arguments:
-        subject: Email subject.
-        recipients: string or list of email addresses.
-        message: List of message lines (rendered into template).
-    """
-    if settings.ENV != "prod":
-        print("Email not sent in non-production environment")
-        return
-
-    if not recipients:
-        return
-
-    if isinstance(recipients, str):
-        recipients = [recipients]
-
-    try:
-        from_email = "cscita@bc.edu"
-        context = {"messages": message}
-        html_content = render_to_string("email.html", context)
-        text_content = strip_tags(html_content)
-
-        msg = EmailMultiAlternatives(subject, text_content, from_email, recipients)
-        msg.attach_alternative(html_content, "text/html")
-        msg.send()
-    except Exception as e:
-        # Log the error but don't fail the request
-        # In production, you might want to use Django's logging framework
-        import logging
-
-        logger = logging.getLogger(__name__)
-        logger.error(f"Failed to send email to {recipients}: {str(e)}")
+    if settings.ENV == "prod":
+        send_notification_email(subject, recipients, message)
