@@ -5,8 +5,10 @@ from django.contrib.auth import get_user_model
 from django.db.models import Count, F, Q, Sum
 from django.http import HttpResponse, JsonResponse
 from django.core.paginator import Paginator
+from collections import defaultdict
 from datetime import date
 from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
 from openpyxl import Workbook
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
@@ -22,11 +24,11 @@ from main.models import Notification
 from main.constants import BC_STUDENT_EMPLOYMENT_NEW_HIRES_URL
 from main.notifications import create_notification
 from main.ta_hiring import send_student_ta_acceptance_onboarding_email
+from main.roles import SESSION_KEY as ROLE_SESSION_KEY, acts_as_admin, acts_as_professor
 from main.utils import app_site_absolute_url, send_notification_email
 
 User = get_user_model()
 
-# Shared ordering for the applications table and professor/superuser prev/next on detail pages
 APPLICATIONS_SORT_ORDER = (
     "student__last_name",
     "student__first_name",
@@ -60,6 +62,34 @@ def profile_welcome(request):
         request.user.save(update_fields=["profile_welcome_acknowledged"])
         return redirect("student_profile")
     return render(request, "profile_welcome.html")
+
+
+@login_required
+def switch_role(request):
+    """Change which role a dual-role user browses as. Display only."""
+    if request.method != "POST":
+        return redirect("dashboard")
+
+    from main.roles import CHOICES, is_dual_role
+
+    if not is_dual_role(request.user):
+        return redirect("dashboard")
+
+    chosen = (request.POST.get("role") or "").strip()
+    if chosen in CHOICES:
+        request.session[ROLE_SESSION_KEY] = chosen
+
+    # Keep navigation on this site.
+    nxt = (request.POST.get("next") or "").strip()
+    if chosen == "instructor" and nxt.split("?")[0] not in {
+        reverse("applications"), reverse("offers"), reverse("courses"), reverse("dashboard")
+    }:
+        return redirect("dashboard")
+    if nxt and url_has_allowed_host_and_scheme(
+        nxt, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    ):
+        return redirect(nxt)
+    return redirect("dashboard")
 
 
 @login_required
@@ -97,7 +127,7 @@ def clear_notifications(request):
 @login_required
 def admin_dashboard_v2(request):
     # Admin: full system overview (stats + recent apps/offers)
-    if request.user.is_superuser:
+    if acts_as_admin(request):
         pending_apps_count = Application.objects.current().filter(status=ApplicationStatus.PENDING.value).count()
         total_offers_count = Offer.objects.current().count()
         active_courses_count = Course.objects.current().filter(status=True).count()
@@ -223,28 +253,68 @@ def employment_onboarding_checklist(request):
     )
 
 
+# Slugs rather than enum names: an Application in ACCEPTED means an offer was sent.
+APPLICATION_STATUS_FILTERS = {
+    "pending": ApplicationStatus.PENDING.value,
+    "offer_sent": ApplicationStatus.ACCEPTED.value,
+    "confirmed": ApplicationStatus.CONFIRMED.value,
+    "rejected": ApplicationStatus.REJECTED.value,
+    "withdrawn": ApplicationStatus.WITHDRAWN.value,
+}
+
+OFFER_STATUS_FILTERS = {
+    "pending": OfferStatus.PENDING.value,
+    "accepted": OfferStatus.ACCEPTED.value,
+    "rejected": OfferStatus.REJECTED.value,
+}
+
+
 @login_required
 def applications_list_v2(request):
     qs = Application.objects.current().select_related("student", "course")
-    if request.user.is_superuser:
+    if acts_as_admin(request):
         apps = qs
-    elif request.user.is_professor:
+    elif acts_as_professor(request):
         apps = qs.filter(course__professor=request.user)
     else:
         apps = qs.filter(student=request.user)
     apps = apps.order_by(*APPLICATIONS_SORT_ORDER)
-    return render(request, "applications.html", {"apps": apps})
+
+    total_count = apps.count()
+    status = (request.GET.get("status") or "").strip()
+    if not (acts_as_admin(request) or acts_as_professor(request)):
+        status = ""
+    if status in APPLICATION_STATUS_FILTERS:
+        apps = apps.filter(status=APPLICATION_STATUS_FILTERS[status])
+
+    return render(request, "applications.html", {
+        "apps": apps,
+        "status": status if status in APPLICATION_STATUS_FILTERS else "",
+        "total_count": total_count,
+    })
 
 @login_required
 def offers_list_v2(request):
-    # Professors see only offers they sent (even if also superuser)
-    if request.user.is_professor:
-        offers = Offer.objects.current().filter(sender=request.user).select_related('recipient', 'course').order_by('-created_at')
-    elif request.user.is_superuser:
+    # Same role order as applications_list_v2, so the two pages cannot disagree.
+    if acts_as_admin(request):
         offers = Offer.objects.current().select_related('recipient', 'course', 'sender').order_by('-created_at')
+    elif acts_as_professor(request):
+        offers = Offer.objects.current().filter(sender=request.user).select_related('recipient', 'course').order_by('-created_at')
     else:
         offers = Offer.objects.current().filter(recipient=request.user).select_related('recipient', 'course').order_by('-created_at')
-    return render(request, 'offers.html', {'offers': offers})
+
+    total_count = offers.count()
+    status = (request.GET.get('status') or '').strip()
+    if not (acts_as_admin(request) or acts_as_professor(request)):
+        status = ""
+    if status in OFFER_STATUS_FILTERS:
+        offers = offers.filter(status=OFFER_STATUS_FILTERS[status])
+
+    return render(request, 'offers.html', {
+        'offers': offers,
+        'status': status if status in OFFER_STATUS_FILTERS else '',
+        'total_count': total_count,
+    })
 
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
@@ -260,6 +330,9 @@ PER_PAGE_CHOICES = [10, 20, 50]
 
 @login_required
 def courses_list_v2(request):
+    # Non-admins get the parameter ignored rather than an error.
+    staffing_view = acts_as_admin(request) and request.GET.get('view') == 'staffing'
+
     query = request.GET.get('q')
     term_filter = (request.GET.get('term') or '').strip()
     professor_id = request.GET.get('professor')
@@ -272,7 +345,7 @@ def courses_list_v2(request):
 
     # Professors see only their own courses by default
     professor_my_courses = False
-    if request.user.is_professor and not request.user.is_superuser:
+    if acts_as_professor(request):
         if not show_all:
             courses = courses.filter(professor=request.user)
             professor_my_courses = True
@@ -288,10 +361,12 @@ def courses_list_v2(request):
         courses = courses.filter(semester__name__iexact=term_filter)
     if professor_id:
         courses = courses.filter(professor_id=professor_id)
-    if status_filter == 'active':
-        courses = courses.filter(status=True)
-    elif status_filter == 'closed':
-        courses = courses.filter(status=False)
+    # The staffing view ignores status: a course closes when it fills.
+    if not staffing_view:
+        if status_filter == 'active':
+            courses = courses.filter(status=True)
+        elif status_filter == 'closed':
+            courses = courses.filter(status=False)
     if class_type_filter:
         courses = courses.filter(class_type=class_type_filter)
     if course_level and course_level in ('1', '2', '3', '4', '5'):
@@ -304,7 +379,7 @@ def courses_list_v2(request):
     staffing_filter_urls = None
     staffing_filter = (request.GET.get('staffing') or '').strip()
 
-    if request.user.is_superuser:
+    if acts_as_admin(request) and not staffing_view:
         stats_qs = courses.annotate(tas_count=Count('current_tas', distinct=True))
         agg = stats_qs.aggregate(
             total_slots=Sum('num_tas'),
@@ -378,22 +453,30 @@ def courses_list_v2(request):
             'clear': url_with_staffing(''),
         }
 
-    if per_page_param == 'all':
-        per_page_size = 9999
+    # Not paginated: the staffing view is searched with ctrl+F.
+    staffing_context = {}
+    if staffing_view:
+        staffing_context = _staffing_context(request, courses)
+        page = None
+        paginator = None
         per_page = 'all'
     else:
-        try:
-            n = int(per_page_param)
-            per_page_size = n if n in PER_PAGE_CHOICES else 10
-            per_page = str(per_page_size)
-        except (ValueError, TypeError):
-            per_page_size = 10
-            per_page = '10'
+        if per_page_param == 'all':
+            per_page_size = 9999
+            per_page = 'all'
+        else:
+            try:
+                n = int(per_page_param)
+                per_page_size = n if n in PER_PAGE_CHOICES else 10
+                per_page = str(per_page_size)
+            except (ValueError, TypeError):
+                per_page_size = 10
+                per_page = '10'
 
-    paginator = Paginator(courses, per_page_size)
-    page_number = request.GET.get('page', 1)
-    page = paginator.get_page(page_number)
-    courses = page.object_list
+        paginator = Paginator(courses, per_page_size)
+        page_number = request.GET.get('page', 1)
+        page = paginator.get_page(page_number)
+        courses = page.object_list
 
     professors = User.objects.filter(professor=True).order_by('last_name', 'first_name')
     terms = list(Course.objects.current().values_list('semester__name', flat=True).distinct().order_by('-semester__name'))
@@ -410,7 +493,7 @@ def courses_list_v2(request):
         del get_copy['page']
     query_string = get_copy.urlencode()
 
-    return render(request, 'courses.html', {
+    context = {
         'courses': courses,
         'applied_course_ids': applied_course_ids,
         'professors': professors,
@@ -426,7 +509,36 @@ def courses_list_v2(request):
         'staffing_filter_urls': staffing_filter_urls or {},
         'staffing_filter': staffing_filter,
         'professor_my_courses': professor_my_courses,
-    })
+        'staffing_view': staffing_view,
+        'catalog_url': _courses_url_without(request, 'view', 'sort', 'dir', 'staffing_state'),
+        'staffing_url': _courses_url_with_view(request),
+        'export_url': _schedule_export_url(request),
+    }
+    context.update(staffing_context)
+    return render(request, 'courses.html', context)
+
+
+def _courses_url_without(request, *drop):
+    params = request.GET.copy()
+    for key in drop + ('page',):
+        params.pop(key, None)
+    return request.path + ('?' + params.urlencode() if params else '')
+
+
+def _schedule_export_url(request):
+    """Export link carrying only the filters export_schedule applies."""
+    params = request.GET.copy()
+    for key in ('view', 'sort', 'dir', 'staffing_state', 'status', 'page', 'per_page'):
+        params.pop(key, None)
+    return reverse('export_schedule') + ('?' + params.urlencode() if params else '')
+
+
+def _courses_url_with_view(request):
+    params = request.GET.copy()
+    params['view'] = 'staffing'
+    for key in ('page', 'staffing', 'status'):
+        params.pop(key, None)
+    return f"{request.path}?{params.urlencode()}"
 
 @login_required
 @semester_write
@@ -712,14 +824,15 @@ def send_onboarding_reminders(request):
 
 
 def _get_export_queryset(request):
-    """Apply same filters as courses list; used for export."""
+    """
+    Courses for the schedule export.
+    """
     query = request.GET.get('q')
     term_filter = (request.GET.get('term') or '').strip()
     professor_id = request.GET.get('professor')
-    status_filter = request.GET.get('status', '')
     class_type_filter = request.GET.get('class_type', '')
     course_level = request.GET.get('course_level', '')
-    courses = Course.objects.current().order_by('course')
+    courses = Course.objects.current().order_by('course', 'section')
     if query:
         courses = courses.filter(
             Q(course__icontains=query) |
@@ -731,10 +844,6 @@ def _get_export_queryset(request):
         courses = courses.filter(semester__name__iexact=term_filter)
     if professor_id:
         courses = courses.filter(professor_id=professor_id)
-    if status_filter == 'active':
-        courses = courses.filter(status=True)
-    elif status_filter == 'closed':
-        courses = courses.filter(status=False)
     if class_type_filter:
         courses = courses.filter(class_type=class_type_filter)
     if course_level and course_level in ('1', '2', '3', '4', '5'):
@@ -742,20 +851,48 @@ def _get_export_queryset(request):
     return courses
 
 
+def _export_tas_by_course(courses):
+    """
+    The TAs to report per course: CONFIRMED applications unioned with current_tas.
+    """
+    tas = defaultdict(dict)
+    confirmed = Application.objects.current().filter(
+        course__in=courses, status=ApplicationStatus.CONFIRMED.value
+    ).select_related('student')
+    for application in confirmed:
+        tas[application.course_id][application.student_id] = application.student
+    for course in courses:
+        for ta in course.current_tas.all():
+            tas[course.id][ta.pk] = ta
+    return tas
+
+
+def _ta_display_name(user):
+    return (user.get_full_name() or '').strip() or user.email or str(user)
+
+
 @login_required
 def export_schedule(request):
-    if not request.user.is_superuser:
-        messages.error(request, "Only admins can export the schedule.")
+    if not acts_as_admin(request):
+        messages.error(request, "Switch to Admin view to export the schedule.")
         return redirect('courses')
     term_filter = (request.GET.get('term') or '').strip()
-    if not term_filter:
-        messages.warning(request, "Select a term (use Add filter → Term) to export the schedule.")
+    current = Semester.objects.filter(is_current=True, is_active=True).first()
+    if not current or (term_filter and term_filter.casefold() != current.name.casefold()):
+        messages.warning(request, "Schedule exports require the current semester.")
         return redirect('courses')
-    courses = _get_export_queryset(request).select_related('professor').prefetch_related('current_tas')
+    term_filter = current.name
+    courses = list(
+        _get_export_queryset(request)
+        .select_related('professor')
+        .prefetch_related('current_tas')
+    )
+    staffing_rows = {row['id']: row for row in _build_staffing_rows(courses)}
     headers = [
         'Term', 'Type', 'Course', 'Section', 'Course Title', 'Instructors', 'RoomName', 'TimeSlot',
         'Max Enroll', 'RoomSize',
         'Instructor Email', 'TAs Assigned', 'TAs Total', 'TA Names',
+        'Pending Offers', 'Open Slots (Not Yet Offered)', 'Pending Applications',
     ]
     wb = Workbook()
     ws = wb.active
@@ -767,11 +904,9 @@ def export_schedule(request):
         instructors_str = f"{course.instructor_last_name}, {course.instructor_first_name}" if (course.instructor_last_name or course.instructor_first_name) else (course.professor.get_full_name() if course.professor else '')
         if not instructors_str and course.professor:
             instructors_str = course.professor.get_full_name() or course.professor.email or ''
-        ta_count = course.current_tas.count()
-        ta_names = ', '.join(
-            (ta.get_full_name() or ta.email or str(ta))
-            for ta in course.current_tas.all()
-        )
+        staffing = staffing_rows.get(course.id, {})
+        ta_count = staffing.get('confirmed_count', 0)
+        ta_names = ', '.join(staffing.get('confirmed_tas', []))
         instructor_email = (course.professor.email or '') if course.professor else ''
         ws.cell(row=row_idx, column=1, value=course.term)
         ws.cell(row=row_idx, column=2, value=course.class_type)
@@ -787,6 +922,9 @@ def export_schedule(request):
         ws.cell(row=row_idx, column=12, value=ta_count)
         ws.cell(row=row_idx, column=13, value=course.num_tas)
         ws.cell(row=row_idx, column=14, value=ta_names)
+        ws.cell(row=row_idx, column=15, value=', '.join(staffing.get('pending_offer_tas', [])))
+        ws.cell(row=row_idx, column=16, value=staffing.get('open_slots', 0))
+        ws.cell(row=row_idx, column=17, value=staffing.get('pending_applications', 0))
     for col_idx in range(1, len(headers) + 1):
         max_len = max(
             len(str(ws.cell(row=r, column=col_idx).value or ''))
@@ -806,6 +944,145 @@ def export_schedule(request):
     )
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
     return response
+
+
+# --------------------------------------------------------------------------
+# Staffing overview (admin): one row per course AND section.
+# --------------------------------------------------------------------------
+
+STAFFING_SORT_FIELDS = ('course', 'open_slots', 'pending_offers')
+STAFFING_STATES = ('needs_tas', 'pending_offers', 'fully_staffed')
+
+
+def _build_staffing_rows(courses):
+    tas_by_course = _export_tas_by_course(courses)
+
+    offers_by_course = defaultdict(list)
+    pending_offers = Offer.objects.current().filter(
+        course__in=courses, status=OfferStatus.PENDING.value
+    ).select_related('recipient')
+    for offer in pending_offers:
+        offers_by_course[offer.course_id].append(offer.recipient)
+
+    pending_apps_by_course = {
+        row['course']: row['n']
+        for row in Application.objects.current().filter(
+            course__in=courses, status=ApplicationStatus.PENDING.value
+        ).values('course').annotate(n=Count('id'))
+    }
+
+    def by_name(users):
+        return sorted(
+            users,
+            key=lambda u: (u.last_name or '', u.first_name or '', u.email or ''),
+        )
+
+    rows = []
+    for course in courses:
+        confirmed = by_name(tas_by_course.get(course.id, {}).values())
+        offered = by_name(offers_by_course.get(course.id, []))
+        slots = course.num_tas or 0
+        rows.append({
+            'id': course.id,
+            'course': course.course,
+            'section': course.section,
+            'course_title': course.course_title,
+            'professor': _staffing_professor_name(course),
+            'num_tas': slots,
+            'confirmed_tas': [_ta_display_name(user) for user in confirmed],
+            'confirmed_count': len(confirmed),
+            'pending_offer_tas': [_ta_display_name(user) for user in offered],
+            'pending_offers': len(offered),
+            'open_slots': max(0, slots - len(confirmed) - len(offered)),
+            'pending_applications': pending_apps_by_course.get(course.id, 0),
+        })
+    return rows
+
+
+def _staffing_professor_name(course):
+    if course.professor:
+        name = course.professor.get_full_name().strip() or course.professor.email
+        if name:
+            return name
+    name = f"{course.instructor_last_name}, {course.instructor_first_name}".strip(', ')
+    return name or '—'
+
+
+def _filter_staffing_rows(rows, state):
+    """
+    Narrow rows to one staffing state. An unrecognised state returns everything.
+    """
+    if state == 'needs_tas':
+        return [row for row in rows if row['open_slots'] > 0]
+    if state == 'pending_offers':
+        return [row for row in rows if row['pending_offers'] > 0]
+    if state == 'fully_staffed':
+        return [
+            row for row in rows
+            if row['num_tas'] > 0 and row['confirmed_count'] >= row['num_tas']
+        ]
+    return rows
+
+
+def _sort_staffing_rows(rows, sort, direction):
+    """
+    Sort in Python: the confirmed count comes from a union, not a SQL annotation.
+    """
+    if sort not in STAFFING_SORT_FIELDS:
+        sort = 'course'
+    descending = direction == 'desc'
+
+    if sort == 'course':
+        return sorted(
+            rows,
+            key=lambda row: (row['course'], row['section'], str(row['id'])),
+            reverse=descending,
+        )
+
+    sign = -1 if descending else 1
+    return sorted(
+        rows,
+        key=lambda row: (
+            sign * row[sort], row['course'], row['section'], str(row['id'])
+        ),
+    )
+
+
+def _staffing_context(request, courses):
+    """
+    Context for the admin staffing view of the courses page.
+    """
+    course_list = list(courses.select_related('professor').prefetch_related('current_tas'))
+    rows = _build_staffing_rows(course_list)
+    rows = _filter_staffing_rows(rows, (request.GET.get('staffing_state') or '').strip())
+
+    sort = (request.GET.get('sort') or '').strip()
+    if sort not in STAFFING_SORT_FIELDS:
+        sort = 'course'
+    direction = 'desc' if (request.GET.get('dir') or '').strip() == 'desc' else 'asc'
+    rows = _sort_staffing_rows(rows, sort, direction)
+
+    # Toggle direction on the active column; others start ascending.
+    sort_urls = {}
+    for field in STAFFING_SORT_FIELDS:
+        params = request.GET.copy()
+        params['sort'] = field
+        params['dir'] = 'desc' if (field == sort and direction == 'asc') else 'asc'
+        params.pop('page', None)
+        sort_urls[field] = params.urlencode()
+
+    return {
+        'rows': rows,
+        'sort_urls': sort_urls,
+        'staffing_state': (request.GET.get('staffing_state') or '').strip(),
+        'sort': sort,
+        'direction': direction,
+        'total_slots': sum(row['num_tas'] for row in rows),
+        'total_confirmed': sum(row['confirmed_count'] for row in rows),
+        'total_open': sum(row['open_slots'] for row in rows),
+        'total_pending_offers': sum(row['pending_offers'] for row in rows),
+    }
+
 
 
 
@@ -1360,15 +1637,14 @@ def delete_course_v2(request, course_id):
     return redirect('courses')
 
 
-def _review_queue_nav_for_reviewer(application, user):
+def _review_queue_nav_for_reviewer(application, user, admin_scope, professor_scope):
     """
-    Same order as the Applications list: last name, first name, course, section, id.
-    Superuser: all applications. Professor: only applications for their courses.
+    Same order and scope as the Applications list, so the queue length matches it.
     Returns (prev_id, next_id, position_1_based, total) or (None, None, None, None) if N/A.
     """
-    if user.is_superuser:
+    if admin_scope:
         qs = Application.objects.current()
-    elif getattr(user, "is_professor", False) and application.course.professor_id == user.id:
+    elif professor_scope and application.course.professor_id == user.id:
         qs = Application.objects.current().filter(course__professor=user)
     else:
         return None, None, None, None
@@ -1402,8 +1678,8 @@ def application_detail_v2(request, application_id):
 
     review_prev_app_id = review_next_app_id = None
     review_queue_position = review_queue_total = None
-    show_applicant_navigation = request.user.is_superuser or (
-        is_course_professor and getattr(request.user, "is_professor", False)
+    show_applicant_navigation = acts_as_admin(request) or (
+        is_course_professor and acts_as_professor(request)
     )
     if show_applicant_navigation:
         (
@@ -1411,7 +1687,9 @@ def application_detail_v2(request, application_id):
             review_next_app_id,
             review_queue_position,
             review_queue_total,
-        ) = _review_queue_nav_for_reviewer(app, request.user)
+        ) = _review_queue_nav_for_reviewer(
+            app, request.user, acts_as_admin(request), acts_as_professor(request)
+        )
 
     custom_answers = list(
         app.custom_answers.select_related('question').order_by('question__order', 'question__id')
@@ -1523,10 +1801,10 @@ def change_user_role(request, user_id):
         return redirect("users_list")
 
     new_role = request.POST.get("role")
-    if new_role == "admin":
+    if new_role in ("admin", "admin_instructor"):
         target_user.is_superuser = True
         target_user.is_staff = True
-        target_user.professor = False
+        target_user.professor = new_role == "admin_instructor"
     elif new_role == "professor":
         target_user.is_superuser = False
         target_user.is_staff = False

@@ -168,3 +168,18 @@ No license specified.
 See [Semester release and rollback](RELEASE.md) for backups, an offline migration rehearsal, change controls and rollback.
 
 For scheduled backups and isolated recovery tests, see [nightly operations](OPERATIONS.md#nightly-backups-and-post-launch-rehearsal).
+
+## 2026.2 release candidate
+
+This release changes how staff view and report on the current semester. It needs no new database migration.
+
+- **Users** — An administrator can assign another authorized account **Admin + Instructor**. This grants administrator privileges. Never grant it to a regular instructor just to preview a page. Existing accounts with both flags already qualify. Users cannot change their own role.
+- **Navigation** — Dual-role users start in Admin view. Select Instructor view to see your teaching dashboard, your applications and offers you sent. The choice is stored in the session. Help follows the selected view. Switching changes presentation and record selection. It does not revoke administrator authority or impersonate a student.
+- **Applications and Offers** — Administrators and instructors can filter each list by status. “Offer sent” describes an application awaiting a response. “Accepted” on the offer denotes the student's acceptance.
+- **Courses → Staffing** — Administrators can review sections, including those filled to capacity. Filter by vacancies, pending offers or full staffing. Sort by course, open slots or pending offers. Open slots subtract confirmed TAs and pending offers from the target, with a minimum of zero. The report combines confirmed applications and current assignments once per person per section.
+- **Export Schedule** — Includes full sections even from the open-only view. Search, instructor, course type and level still apply. The workbook includes pending offer recipients, slots not yet offered and pending application counts. Inactive sections and other semesters stay excluded.
+- **Manage semesters** — Newest first, using the start date when available and the semester name otherwise. Creating a later semester does not automatically activate it.
+
+### Acceptance checks before deployment
+
+Run the Django tests, then use the [isolated recovery procedure](OPERATIONS.md) with a matching candidate image and a verified live backup. Use synthetic records for interactive testing. Confirm both menu choices and the corresponding help, compare a full section with its spreadsheet row, and check that a student cannot switch roles or see staff filters. Confirm the current term remains active and historical records stay out of the operational lists. Deploy only during an approved change.

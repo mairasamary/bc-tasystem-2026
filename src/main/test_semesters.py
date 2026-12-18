@@ -370,3 +370,74 @@ class SemesterTests(TestCase):
         self.assertEqual(self.next.courses.count(), 3)
         self.assertEqual(Course.objects.current().get(), self.courses[0])
         self.assertEqual(self.old.courses.count(), 1)
+
+    def test_dual_role_scopes_and_switch(self):
+        self.client.force_login(self.admin)
+        self.client.post(reverse('change_user_role', args=[self.prof.pk]), {'role': 'admin_instructor'})
+        self.prof.refresh_from_db()
+        self.assertTrue(self.prof.professor and self.prof.is_superuser)
+        self.client.force_login(self.prof)
+        self.assertContains(self.client.get(reverse('dashboard')), 'Admin view')
+        Application.objects.current().update(course=self.courses[0])
+        Course.objects.filter(pk=self.courses[0].pk).update(professor=self.admin)
+        self.assertContains(self.client.get(reverse('applications')), 'LIVE101')
+        self.client.post(reverse('switch_role'), {'role': 'instructor'})
+        self.assertNotContains(self.client.get(reverse('applications')), 'LIVE101')
+        self.assertNotContains(self.client.get(reverse('courses')), 'Manage semesters')
+        self.assertFalse(self.client.get(reverse('courses'), {'view':'staffing'}).context['staffing_view'])
+        self.assertRedirects(self.client.post(reverse('switch_role'), {'role':'admin','next':'https://example.invalid/'}),reverse('dashboard'))
+        self.assertContains(self.client.get(reverse('applications')), 'LIVE101')
+
+    def test_status_filters_and_labels(self):
+        self.client.force_login(self.prof)
+        Application.objects.current().update(status=ApplicationStatus.ACCEPTED.value)
+        Offer.objects.current().update(status=OfferStatus.ACCEPTED.value)
+        for page, param, label in [('applications','offer_sent','Offer sent'), ('offers','accepted','Accepted')]:
+            response = self.client.get(reverse(page), {'status':param})
+            self.assertContains(response, 'LIVE101')
+            self.assertContains(response, label)
+            self.assertNotContains(response,'NEXT102')
+            self.assertNotContains(self.client.get(reverse(page),{'status':'pending'}),'LIVE101')
+        self.client.force_login(self.student)
+        self.client.post(reverse('switch_role'), {'role':'admin'})
+        self.assertNotIn('role_view', self.client.session)
+        self.assertContains(self.client.get(reverse('applications'),{'status':'pending'}),'LIVE101')
+        self.assertNotContains(self.client.get(reverse('offers')), 'name="status"')
+
+    def test_staffing_export_full_current_only(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        self.client.force_login(self.admin)
+        self.courses[0].current_tas.add(self.student)
+        Course.objects.current().update(status=False)
+        Application.objects.current().update(status=ApplicationStatus.CONFIRMED.value)
+        Offer.objects.current().update(is_active=False)
+        opts = {'view':'staffing','status':'active','staffing_state':'fully_staffed'}
+        page = self.client.get(reverse('courses'), opts)
+        self.assertContains(page,'LIVE101')
+        self.assertEqual(page.context['total_confirmed'],1)
+        self.assertEqual(page.context['total_pending_offers'],0)
+        response = self.client.get(reverse('export_schedule'),opts)
+        rows = list(load_workbook(BytesIO(response.content)).active.values)
+        self.assertEqual(len(rows),2)
+        self.assertEqual(rows[1][2],'LIVE101')
+        self.assertEqual(rows[1][11],1)
+        self.assertEqual(rows[1][-2:],(0,0))
+        self.assertRedirects(self.client.get(reverse('export_schedule'),{'term':self.old.name}),reverse('courses'))
+        self.client.force_login(self.prof)
+        self.assertFalse(self.client.get(reverse('courses'),opts).context['staffing_view'])
+
+    def test_staffing_pending_and_inactive(self):
+        self.client.force_login(self.admin)
+        params = {'view':'staffing','staffing_state':'pending_offers'}
+        response = self.client.get(reverse('courses'),params)
+        self.assertEqual(response.context['total_pending_offers'],1)
+        self.assertEqual(response.context['total_open'],0)
+        Offer.objects.current().update(is_active=False)
+        self.assertEqual(self.client.get(reverse('courses'),params).context['rows'],[])
+        Course.objects.current().update(is_active=False)
+        self.assertEqual(self.client.get(reverse('courses'),{'view':'staffing'}).context['rows'],[])
+
+    def test_semester_chronology(self):
+        self.client.force_login(self.admin)
+        self.assertEqual(list(self.client.get(reverse('semesters')).context['semesters']),[self.next,self.now,self.old])

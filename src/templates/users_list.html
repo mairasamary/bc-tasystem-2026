@@ -64,7 +64,7 @@
                     <td class="px-4 py-3 align-middle text-gray-600">{{ u.email }}</td>
                     <td class="px-4 py-3 align-middle">
                         {% if u.is_superuser %}
-                        <span class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium bg-purple-50 text-purple-800 ring-1 ring-purple-200/60">Admin</span>
+                        <span class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium bg-purple-50 text-purple-800 ring-1 ring-purple-200/60">Admin{% if u.professor %} + Instructor{% endif %}</span>
                         {% elif u.professor %}
                         <span class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium bg-blue-50 text-blue-800 ring-1 ring-blue-200/60">Professor</span>
                         {% else %}
@@ -82,7 +82,8 @@
                                 class="h-8 px-2.5 text-xs text-gray-900 border border-gray-300 rounded-md bg-white focus:ring-bc-maroon focus:border-bc-maroon">
                                 <option value="student" {% if not u.is_superuser and not u.professor %}selected{% endif %}>Student</option>
                                 <option value="professor" {% if u.professor and not u.is_superuser %}selected{% endif %}>Professor</option>
-                                <option value="admin" {% if u.is_superuser %}selected{% endif %}>Admin</option>
+                                <option value="admin_instructor" {% if u.is_superuser and u.professor %}selected{% endif %}>Admin + Instructor</option>
+                                <option value="admin" {% if u.is_superuser and not u.professor %}selected{% endif %}>Admin</option>
                             </select>
                             <button type="submit"
                                 class="h-8 px-3 text-xs font-medium text-white bg-bc-maroon hover:bg-bc-maroon-700 rounded-md transition-colors">

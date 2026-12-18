@@ -150,7 +150,7 @@
         {% if user.is_authenticated %}
         <div class="flex justify-between items-center mb-6 text-sm font-semibold text-bc-maroon">
             <span>{{ current_semester|default:"No current semester" }}</span>
-            {% if user.is_superuser %}<a class="underline" href="{% url 'semesters' %}">Manage semesters</a>{% endif %}
+            {% if acting_as_admin %}<a class="underline" href="{% url 'semesters' %}">Manage semesters</a>{% endif %}
         </div>
         {% endif %}
         {% block breadcrumb %}{% endblock %}

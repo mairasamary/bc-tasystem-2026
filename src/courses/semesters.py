@@ -1,3 +1,4 @@
+from main.terms import semester_order
 from functools import wraps
 
 from django import forms
@@ -98,7 +99,7 @@ def manage(request):
             form.save()
             messages.success(request, 'Semester created. Activate it when ready.')
             return redirect('semesters')
-    return render(request, 'semesters.html', {'form': form, 'semesters': Semester.objects.select_related('closure')})
+    return render(request, 'semesters.html', {'form': form, 'semesters': sorted(Semester.objects.select_related('closure'), key=semester_order, reverse=True)})
 
 
 @login_required
