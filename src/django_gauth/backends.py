@@ -22,7 +22,7 @@ class GoogleAuthBackend(BaseBackend):
             'client_secret': constants.GOOGLE_CLIENT_SECRET,
             "redirect_uri": constants.GOOGLE_REDIRECT_URI,
             "grant_type": "authorization_code"
-        })
+        }, timeout=10)
         return response.json().get('access_token')
 
     def get_user(self, pk):
@@ -42,8 +42,13 @@ class GoogleAuthBackend(BaseBackend):
             access_token = self._get_access_token(code)
             if access_token:
                 google_user_details = requests.get(
-                    f'https://www.googleapis.com/oauth2/v2/userinfo?access_token={access_token}')
+                    'https://www.googleapis.com/oauth2/v2/userinfo',
+                    headers={'Authorization': f'Bearer {access_token}'}, timeout=10)
+                if not google_user_details.ok or not google_user_details.json().get('verified_email'):
+                    return None
                 email = google_user_details.json().get('email')
+                if not email:
+                    return None
                 first_name = google_user_details.json().get('given_name')
                 last_name = google_user_details.json().get('family_name')
                 user = UserModel.objects.filter(email=email).first()

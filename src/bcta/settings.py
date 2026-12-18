@@ -190,7 +190,8 @@ WAITLIST_APP_HOST = os.getenv("WAITLIST_APP_HOST", "localhost")
 WAITLIST_APP_PORT = int(os.getenv("WAITLIST_APP_PORT", "8080"))
 
 # EMAIL
-EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+EMAIL_BACKEND = ("django.core.mail.backends.dummy.EmailBackend" if env_bool("DISABLE_EMAIL", False)
+                 else "django.core.mail.backends.smtp.EmailBackend")
 EMAIL_HOST = os.getenv("EMAIL_HOST", "smtp.gmail.com")
 EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
 EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", default=True)
@@ -235,6 +236,11 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 USE_X_FORWARDED_HOST = True
 
 if ENV == BcTaEnvironment.PROD:
+    from django.core.exceptions import ImproperlyConfigured
+    if DEBUG or "*" in ALLOWED_HOSTS or len(SECRET_KEY) < 50 or len(set(SECRET_KEY)) < 5:
+        raise ImproperlyConfigured("Production needs DEBUG=false, explicit hosts and a random SECRET_KEY of at least 50 characters.")
+    if not PUBLIC_SITE_URL.startswith("https://"):
+        raise ImproperlyConfigured("Set PUBLIC_SITE_URL to the HTTPS origin.")
     SECURE_SSL_REDIRECT = env_bool("SECURE_SSL_REDIRECT", default=True)
     SESSION_COOKIE_SECURE = env_bool("SESSION_COOKIE_SECURE", default=True)
     CSRF_COOKIE_SECURE = env_bool("CSRF_COOKIE_SECURE", default=True)

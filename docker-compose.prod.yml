@@ -9,6 +9,8 @@ services:
       - .env
     environment:
       - DJANGO_SETTINGS_MODULE=bcta.settings
+      - ENV=prod
+      - DEBUG=false
     command: >
       sh -c "python manage.py migrate &&
              python manage.py collectstatic --noinput &&
@@ -22,8 +24,6 @@ services:
 
   db:
     image: postgres:15-alpine
-    env_file:
-      - .env
     environment:
       - POSTGRES_DB=${DATABASE_NAME}
       - POSTGRES_USER=${DATABASE_USERNAME}
@@ -44,8 +44,7 @@ services:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
-      - staticfiles:/srv/static
-      - media:/srv/media
+      - staticfiles:/srv/static:ro
     depends_on:
       - web
     restart: unless-stopped

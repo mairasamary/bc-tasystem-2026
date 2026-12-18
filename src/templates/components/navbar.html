@@ -110,7 +110,7 @@
                 </div>
             </div>
             {% endif %}
-            <a href="{% url 'users:logout' %}" class="text-gray-600 hover:text-gray-900 transition-colors whitespace-nowrap">Log out</a>
+            <form method="post" action="{% url 'users:logout' %}">{% csrf_token %}<button class="text-gray-600 hover:text-gray-900 transition-colors whitespace-nowrap">Log out</button></form>
             {% else %}
             <a href="{% url 'users:login' %}" class="text-gray-800 hover:underline">Log in</a>
             {% endif %}
@@ -129,7 +129,7 @@
             {% if user.is_professor or user.is_superuser %}<a href="{% url 'evaluations:list' %}" class="block py-2 px-3 text-gray-700 rounded hover:bg-gray-100">Evaluations</a>{% endif %}
             {% if not user.is_professor and not user.is_superuser %}<a href="{% url 'student_profile' %}" class="block py-2 px-3 text-gray-700 rounded hover:bg-gray-100">Profile</a>{% endif %}
             <a href="{% url 'notifications' %}" class="block py-2 px-3 text-gray-700 rounded hover:bg-gray-100">Notifications</a>
-            <a href="{% url 'users:logout' %}" class="block py-2 px-3 text-gray-700 rounded hover:bg-gray-100">Log out</a>
+            <form method="post" action="{% url 'users:logout' %}">{% csrf_token %}<button class="block py-2 px-3 text-gray-700 rounded hover:bg-gray-100">Log out</button></form>
             {% else %}
             <a href="{% url 'home' %}" class="block py-2 px-3 text-gray-700 rounded hover:bg-gray-100">Home</a>
             <a href="{% url 'users:login' %}" class="block py-2 px-3 text-gray-700 rounded hover:bg-gray-100">Log in</a>

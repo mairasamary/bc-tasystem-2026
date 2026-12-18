@@ -160,3 +160,7 @@ Before production use, review deployment settings, rotate exposed credentials, c
 ## License
 
 No license specified.
+
+## Release preparation
+
+See [Semester release and rollback](RELEASE.md) for backups, an offline migration rehearsal, change controls and rollback.

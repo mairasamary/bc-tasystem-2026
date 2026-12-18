@@ -147,7 +147,7 @@ class UploadView(LoginRequiredMixin, UserPassesTestMixin, View):
         )
 
         if created:
-            instructor.set_password("password")
+            instructor.set_unusable_password()
             instructor.save()
 
         return instructor

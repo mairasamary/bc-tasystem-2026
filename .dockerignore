@@ -87,3 +87,12 @@ venv/
 
 # VS Code
 .vscode/
+**/*.sqlite3*
+**/*.dump
+**/media/
+**/.env*
+**/*.pem
+**/*.key
+**/*.tar.gz
+deploy/certs/
+src/staticfiles/

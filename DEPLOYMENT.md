@@ -1,5 +1,7 @@
 # Production Deployment Guide (CS Server)
 
+**Existing site? Start with [RELEASE.md](RELEASE.md).** The following setup is for an empty, new installation.
+
 This project should be deployed with Docker Compose in production.  
 The stack in this repo is:
 
@@ -148,8 +150,7 @@ Use when ITS allows public inbound access to this host.
     }
 
     handle /media/* {
-        root * /srv
-        file_server
+        respond 404
     }
 
     reverse_proxy web:8080
@@ -183,8 +184,7 @@ Use when DNS can be updated for ACME TXT records but the app host stays private.
     }
 
     handle /media/* {
-        root * /srv
-        file_server
+        respond 404
     }
 
     reverse_proxy web:8080
@@ -213,8 +213,7 @@ Use for campus/VPN-only deployments where public trust is not required.
     }
 
     handle /media/* {
-        root * /srv
-        file_server
+        respond 404
     }
 
     reverse_proxy web:8080
@@ -225,76 +224,13 @@ Notes for Option C:
 - Browser/device trust must be configured for Caddy's internal root CA.
 - App remains HTTPS, but certs are not publicly trusted by default.
 
-### Option D (last resort): HTTP-only on private network
+## 6) Existing installation upgrades and rollback
 
-Use only if certificates are blocked and access is strictly campus/VPN.
+Follow [Semester release and rollback](RELEASE.md). The fresh installation commands above are not an upgrade procedure. Never run migrations on the 2024 database in place.
 
-`deploy/Caddyfile`:
+## 7) Backup
 
-```caddy
-http://{$SITE_DOMAIN} {
-    encode zstd gzip
-
-    handle /static/* {
-        root * /srv
-        file_server
-    }
-
-    handle /media/* {
-        root * /srv
-        file_server
-    }
-
-    reverse_proxy web:8080
-}
-```
-
-For Option D, update `.env`:
-
-```bash
-PUBLIC_SITE_URL=http://<your-domain>
-CSRF_TRUSTED_ORIGINS=http://<your-domain>
-SECURE_SSL_REDIRECT=false
-SESSION_COOKIE_SECURE=false
-CSRF_COOKIE_SECURE=false
-```
-
-Deployment workflow for all options:
-1. Select one option and update `deploy/Caddyfile`.
-2. Update `.env` if needed (Option B or D).
-3. Recreate services:
-   - `docker compose -f docker-compose.prod.yml up -d --build`
-4. Verify:
-   - `docker compose -f docker-compose.prod.yml logs -f caddy`
-   - Visit `PUBLIC_SITE_URL` from an allowed network.
-
-## 6) Deploying updates
-
-For each new release:
-
-1. Pull latest code
-2. Review `.env` changes (if any)
-3. Run:
-
-```bash
-docker compose -f docker-compose.prod.yml up -d --build
-```
-
-Migrations run automatically on startup.
-
-## 7) Database backup and restore
-
-### Backup
-
-```bash
-docker compose -f docker-compose.prod.yml exec -T db pg_dump -U "$DATABASE_USERNAME" "$DATABASE_NAME" > backup.sql
-```
-
-### Restore
-
-```bash
-docker compose -f docker-compose.prod.yml exec -T db psql -U "$DATABASE_USERNAME" "$DATABASE_NAME" < backup.sql
-```
+Run `bash scripts/backup.sh` on the Docker host. See [backup verification and restore](RELEASE.md) for the volume format and rehearsal steps.
 
 ## 8) Quick troubleshooting
 

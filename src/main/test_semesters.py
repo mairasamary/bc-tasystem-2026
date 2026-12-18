@@ -211,6 +211,7 @@ class SemesterTests(TestCase):
             return self.client.post(reverse('upload_courses'), {'excel_file': data}, follow=True)
 
         self.assertContains(upload(), 'Courses added: 4. Duplicates skipped: 1.')
+        self.assertFalse(CustomUser.objects.get(email="Pat.Lee@bc.edu").has_usable_password())
         catalog = Course.objects.filter(course='CS100')
         ids = set(catalog.values_list('pk', flat=True))
         catalog.update(room_name='Edited', status=False)
