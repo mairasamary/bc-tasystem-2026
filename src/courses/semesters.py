@@ -39,15 +39,37 @@ class SemesterForm(forms.ModelForm):
         fields = ['name', 'start_date', 'end_date']
         widgets = {
             'name': forms.TextInput(attrs={'class': TAILWIND_INPUT}),
-            **{key: forms.DateInput(attrs={'type': 'date', 'class': TAILWIND_INPUT})
+            **{key: forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date', 'class': TAILWIND_INPUT})
                for key in ('start_date', 'end_date')},
         }
 
     def clean_name(self):
         name = ' '.join(self.cleaned_data['name'].split())
-        if Semester.objects.filter(name__iexact=name).exists():
+        if Semester.objects.filter(name__iexact=name).exclude(pk=self.instance.pk).exists():
             raise forms.ValidationError('This semester already exists.')
         return name
+
+    def clean(self):
+        data = super().clean()
+        start, end = data.get('start_date'), data.get('end_date')
+        if start and end and end < start:
+            self.add_error('end_date', 'End date must be on or after the start date.')
+        return data
+
+
+@login_required
+@semester_write
+def edit(request, pk):
+    if not request.user.is_superuser:
+        raise PermissionDenied
+    semester = get_object_or_404(Semester, pk=pk)
+    original_name = semester.name
+    form = SemesterForm(request.POST if request.method == 'POST' else None, instance=semester)
+    if request.method == 'POST' and form.is_valid():
+        semester.save(update_fields=['name', 'start_date', 'end_date'])
+        messages.success(request, f'Saved changes to {semester.name}.')
+        return redirect('semesters')
+    return render(request, 'edit_semester.html', {'form': form, 'original_name': original_name})
 
 
 @login_required

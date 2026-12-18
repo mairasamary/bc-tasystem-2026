@@ -306,3 +306,66 @@ class SemesterTests(TestCase):
             self.client.force_login(user)
             self.assertEqual(self.client.get(url).status_code, 403)
             self.assertEqual(self.client.post(url, {'mode': 'available', 'closure': snapshot.pk}).status_code, 403)
+
+    def test_edit_semester_preserves_links_and_state(self):
+        self.client.force_login(self.admin)
+        url = reverse('edit_semester', args=[self.now.pk])
+        response = self.client.post(url, {'name': '  Fall   2026 ', 'start_date': '2026-09-02',
+                                          'end_date': '2026-12-21', 'is_current': False})
+        self.assertRedirects(response, reverse('semesters'))
+        self.assertContains(self.client.get(url), 'value="2026-09-02"')
+        self.client.post(url, {'name': 'Autumn 2026'})
+        self.now.refresh_from_db()
+        self.assertTrue(self.now.is_current)
+        self.assertEqual(Application.objects.current().get().semester.name, 'Autumn 2026')
+        self.assertEqual(Offer.objects.current().get().semester.pk, self.now.pk)
+        closure = self.close_current()
+        self.client.post(url, {'name': 'Autumn term'})
+        self.now.refresh_from_db()
+        self.assertFalse(self.now.is_active)
+        self.assertEqual(self.now.closure.pk, closure.pk)
+
+    def test_invalid_edits_and_permissions(self):
+        url = reverse('edit_semester', args=[self.now.pk])
+        self.client.force_login(self.prof)
+        self.assertEqual(self.client.post(url, {'name': 'Forbidden'}).status_code, 403)
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.post(url, {'name': ' spring  2027 '}), 'already exists')
+        response = self.client.post(url, {'name': 'Changed', 'start_date': '2027-03-01',
+                                          'end_date': '2027-01-01'})
+        self.assertContains(response, 'End date must be on or after')
+        self.now.refresh_from_db()
+        self.assertEqual(self.now.name, 'Fall 2026')
+
+    def test_destination_override_and_duplicates(self):
+        from io import BytesIO
+        from openpyxl import Workbook
+        self.client.force_login(self.admin)
+        url = reverse('upload_courses')
+        page = self.client.get(url)
+        self.assertContains(page, 'Fall 2026 (Current)')
+        self.assertContains(page, 'Spring 2027 (Available)')
+        self.assertNotContains(page, str(self.old.pk))
+        book = Workbook()
+        book.active.append(['Term', 'Type', 'Course', 'Section', 'Course Title', 'Instructors',
+                            'RoomName', 'TimeSlot', 'MaxEnroll', 'RoomSize'])
+        for term, code in [('Spring 2026', 'CS101'), ('Fall 2026', 'CS101'), (None, 'CS102')]:
+            book.active.append([term, 'Lecture', code, '01', 'Sample', 'Lee, Pat', '101', 'MW', 20, 25])
+
+        def upload(destination):
+            file = BytesIO()
+            book.save(file)
+            file.seek(0)
+            file.name = 'old.xlsx'
+            return self.client.post(url, {'excel_file': file, 'destination': destination}, follow=True)
+
+        self.assertContains(upload(self.old.pk), 'Choose a current or available semester')
+        self.assertEqual(upload('invalid-id').status_code, 200)
+        self.assertEqual(Course.objects.count(), 3)
+        first = upload(self.next.pk)
+        self.assertRedirects(first, reverse('semester_records', args=[self.next.pk]))
+        self.assertContains(first, 'Courses added: 2. Duplicates skipped: 1.')
+        self.assertContains(upload(self.next.pk), 'Courses added: 0. Duplicates skipped: 3.')
+        self.assertEqual(self.next.courses.count(), 3)
+        self.assertEqual(Course.objects.current().get(), self.courses[0])
+        self.assertEqual(self.old.courses.count(), 1)

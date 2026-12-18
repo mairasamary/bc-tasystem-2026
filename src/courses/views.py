@@ -30,7 +30,7 @@ class UploadView(LoginRequiredMixin, UserPassesTestMixin, View):
         return render(request, "upload.html")
 
     @transaction.atomic
-    def process_excel_file(self, excel_file):
+    def process_excel_file(self, excel_file, destination=None):
         workbook = load_workbook(excel_file)
         sheet = workbook.active
         rows = sheet.iter_rows(values_only=True)
@@ -42,27 +42,33 @@ class UploadView(LoginRequiredMixin, UserPassesTestMixin, View):
             " ".join(term.name.split()).casefold(): term
             for term in Semester.objects.select_for_update().filter(is_active=True).order_by("pk")
         }
+        if destination is not None:
+            destination = next((s for s in semesters.values() if s.pk == destination.pk), None)
+            if destination is None:
+                raise Semester.DoesNotExist
         existing = {}
         added = duplicates = excluded = 0
         for row in rows:
             data = self.parse_row_data(row, header_map)
-            if not data["term"]:
+            if not any(value not in (None, "") for value in row):
+                continue
+            if destination is None and not data["term"]:
                 continue
             term = " ".join(str(data["term"]).split()).casefold()
-            semester = semesters.get(term)
+            semester = destination or semesters.get(term)
             if semester is None:
                 raise Semester.DoesNotExist
-            if term not in existing:
+            if semester.pk not in existing:
                 catalog = semester.courses.filter(is_active=True).values_list(
                     "course", "section", "class_type"
                 )
-                existing[term] = {course_key(*fields) for fields in catalog}
+                existing[semester.pk] = {course_key(*fields) for fields in catalog}
             key = course_key(data["course"], data["section"], data["class_type"])
-            if key in existing[term]:
+            if key in existing[semester.pk]:
                 duplicates += 1
                 continue
             if self.create_course(data, semester):
-                existing[term].add(key)
+                existing[semester.pk].add(key)
                 added += 1
             else:
                 excluded += 1

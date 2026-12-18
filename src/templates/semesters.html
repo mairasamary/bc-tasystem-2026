@@ -9,7 +9,8 @@
 <tbody class="block lg:table-row-group">
 {% for s in semesters %}
 <tr class="grid grid-cols-2 items-center gap-y-2 py-5 border-gray-200 border-t first:border-t-0 lg:first:border-t lg:table-row">
-<td class="font-semibold text-base lg:text-sm lg:py-5">{{ s.name }}</td>
+<td class="font-semibold text-base lg:text-sm lg:py-5">{{ s.name }}
+<a class="ml-2 text-sm font-normal text-bc-maroon underline" aria-label="Edit {{ s.name }}" href="{% url 'edit_semester' s.pk %}">Edit</a></td>
 <td class="col-span-2 row-start-2 text-gray-600">{{ s.start_date|default:"—" }} – {{ s.end_date|default:"—" }}</td>
 <td class="row-start-1 col-start-2 text-right lg:text-left">
     <span class="rounded-full px-2.5 py-1 text-xs font-semibold {% if s.is_current %}bg-emerald-50 text-emerald-800{% elif s.is_active %}bg-blue-50 text-blue-800{% else %}bg-gray-100 text-gray-600{% endif %}">

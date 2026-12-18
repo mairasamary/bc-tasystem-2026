@@ -32,8 +32,17 @@
         </p>
         <form method="post" enctype="multipart/form-data">
             {% csrf_token %}
+            <div class="mb-5">
+                <label class="block font-semibold mb-2" for="id_destination">Destination semester</label>
+                {{ form.destination }}
+                <div class="text-red-700">{{ form.destination.errors }}</div>
+                <p class="text-sm text-gray-600 mt-2">Choose a semester to override the Term column for every row.
+                This will not change the current semester or modify your workbook.</p>
+            </div>
             <div class="mb-4">
-                <input type="file" name="excel_file" accept=".xlsx,.xls"
+                <label for="id_excel_file" class="block font-semibold mb-2">Excel workbook</label>
+                <div class="text-red-700">{{ form.excel_file.errors }}</div>
+                <input type="file" id="id_excel_file" name="excel_file" accept=".xlsx" required
                     class="block w-full text-sm text-gray-900 border-2 border-gray-300 rounded-lg cursor-pointer bg-gray-50 focus:outline-none focus:border-bc-maroon p-2.5 transition-all">
             </div>
             <div class="flex items-center justify-end gap-3 pt-4 border-t border-gray-100">
@@ -49,7 +58,7 @@
         </form>
     </div>
 
-    <p>Each Term must match an available or current semester.
+    <p>When using spreadsheet terms, each Term must match an available or current semester.
     <a class="underline" href="{% url 'semesters' %}">Manage semesters</a></p>
 </div>
 {% endblock %}

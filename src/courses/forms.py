@@ -62,3 +62,25 @@ class CourseForm(forms.ModelForm):
             widget=forms.Select(attrs={'class': TAILWIND_SELECT}),
             label='Class Type',
         )
+
+
+class DestinationField(forms.ModelChoiceField):
+    def label_from_instance(self, semester):
+        state = 'Current' if semester.is_current else 'Available'
+        return f'{semester.name} ({state})'
+
+
+class CourseImportForm(forms.Form):
+    destination = DestinationField(
+        queryset=Semester.objects.filter(is_active=True).order_by('-is_current', 'name'),
+        required=False, empty_label='Use the Term column in the spreadsheet',
+        widget=forms.Select(attrs={'class': TAILWIND_SELECT}),
+        error_messages={'invalid_choice': 'Choose a current or available semester.'},
+    )
+    excel_file = forms.FileField()
+
+    def clean_excel_file(self):
+        workbook = self.cleaned_data['excel_file']
+        if not workbook.name.lower().endswith('.xlsx'):
+            raise forms.ValidationError('Please save the workbook as an .xlsx file.')
+        return workbook

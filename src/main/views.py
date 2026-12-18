@@ -253,7 +253,7 @@ from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q
 from applications.models import Application, ApplicationStatus
-from courses.forms import CourseForm
+from courses.forms import CourseForm, CourseImportForm
 from courses.views import UploadView
 
 PER_PAGE_CHOICES = [10, 20, 50]
@@ -548,25 +548,25 @@ def upload_courses_v2(request):
         messages.error(request, "Only admins can upload courses.")
         return redirect('courses')
 
-    if request.method == 'POST':
-        excel_file = request.FILES.get("excel_file")
-        if excel_file:
-            upload_view = UploadView()
-            upload_view.request = request
-            try:
-                with transaction.atomic():
-                    added, duplicates, excluded = upload_view.process_excel_file(excel_file)
-            except Semester.DoesNotExist:
-                messages.error(request, "Every Term must match an active semester. No courses imported.")
-                return redirect('upload_courses')
-            report = messages.success if added else messages.info
-            report(request, f"Courses added: {added}. Duplicates skipped: {duplicates}. "
-                            f"Excluded lectures: {excluded}. Existing courses were left unchanged.")
-        else:
-            messages.error(request, "Please select an Excel file to upload.")
+    form = CourseImportForm(request.POST, request.FILES) if request.method == 'POST' else CourseImportForm()
+    if request.method == 'POST' and form.is_valid():
+        destination = form.cleaned_data['destination']
+        try:
+            added, duplicates, excluded = UploadView().process_excel_file(
+                form.cleaned_data['excel_file'], destination=destination
+            )
+        except Semester.DoesNotExist:
+            messages.error(request, "Unknown or archived term. Choose a destination or check the Term column. No courses imported.")
+            return redirect('upload_courses')
+        report = messages.success if added else messages.info
+        target = f"Destination: {destination.name}. " if destination else ""
+        report(request, f"{target}Courses added: {added}. Duplicates skipped: {duplicates}. "
+                        f"Excluded lectures: {excluded}. Existing courses were left unchanged.")
+        if destination and not destination.is_current:
+            return redirect('semester_records', pk=destination.pk)
         return redirect('courses')
 
-    return render(request, 'upload_courses.html')
+    return render(request, 'upload_courses.html', {'form': form})
 
 
 BC_NEW_HIRES_URL = "https://www.bc.edu/content/bc-web/offices/student-services/student-employment/new-hires.html"

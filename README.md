@@ -11,10 +11,23 @@ A student who applied or worked last semester should start the next hiring cycle
 ## Administrator workflow
 
 1. Sign in as a superuser and open **Manage semesters** at `/semesters/`. Review migrated terms before creating one. For a new term, enter a name such as **Fall 2026**. Dates are optional and informational.
-2. Create courses using the semester dropdown or upload a workbook. Each imported course's **Term** must match a current or available semester. Matching ignores case and repeated spaces. An unknown or archived term rolls back the import. Repeated uploads skip active courses matching semester, course code, section and class type, ignoring case and extra spaces. The first matching row wins. Existing schedules, instructors and TA assignments stay unchanged. The import reports additions, duplicates and excluded lectures. Check **View records** to review upcoming courses.
+2. Create courses using the semester dropdown or upload a workbook under **Courses → Upload Courses**. Check **View records** to review upcoming courses.
 3. Choose **Activate** when ready. Only one semester can be current. Students and faculty see its name above the page content. Existing courses keep their semester when edited.
 4. At the end of hiring and teaching, confirm **Close semester**. This archives the current courses, applications and offers in one transaction. It preserves decision statuses, evaluations and roster links. Future semesters remain available. The confirmation screen shows the active record counts and saves a restore point when you confirm. Assigned professors receive an evaluation request, including for full courses. The link allows evaluation of their own assignments in that closed semester.
 5. Open **View records** for a read-only summary of courses, applications and offers. Activate the next semester separately. Old application detail, résumé and decision links are unavailable through the normal views.
+
+### Edit a semester
+
+Under **Manage semesters**, choose **Edit** beside a semester name. Update the name, optional dates or both and choose **Save changes**. This also works for archived semesters. The semester ID, status, restore point, course links, applications and offers are preserved. Names must be unique after trimming spaces and ignoring case. The end date cannot precede the start date.
+
+### Reuse an Excel workbook
+
+Keep the existing .xlsx layout and header row. Under **Destination semester**, choose one of two options.
+
+- **Use the Term column in the spreadsheet** is the default. Rows with blank terms are skipped. An unknown or archived term rolls back the import. After renaming a semester, use its new name in the workbook or select it from the dropdown.
+- **Select a current or available semester** to import every course into that one semester, even when the Term cells contain older names or are blank. This leaves the file and current semester unchanged. Archived destinations are unavailable. Imports into an upcoming semester open its read-only records page.
+
+Repeated uploads skip existing active sections matching semester, course code, section and class type, ignoring case and extra spaces. The first matching row wins. Existing schedules, instructors and TA assignments stay unchanged. The import reports additions, duplicates and excluded lectures.
 
 ### Reopen an accidentally closed semester
 

@@ -38,6 +38,7 @@ urlpatterns = [
     path("courses/export/", views.export_schedule, name="export_schedule"),
     path("semesters/", semesters.manage, name="semesters"),
     path("semesters/<uuid:pk>/", semesters.records, name="semester_records"),
+    path("semesters/<uuid:pk>/edit/", semesters.edit, name="edit_semester"),
     path("semesters/<uuid:pk>/close/", semesters.review_close, name="review_close"),
     path("semesters/<uuid:pk>/reopen/", semesters.reopen, name="reopen_semester"),
     path("courses/close/", semesters.close, name="close_semester"),
