@@ -1,0 +1,155 @@
+# TA Connect production operations and rollback
+
+**2026 is live. Assume new submissions exist.** Do not run the migration scripts again. Never start 2024 over an active 2026 site, run `down -v`, prune volumes or reverse the semester migrations.
+
+## Which installation holds the data?
+
+| Docker Compose project | Purpose at launch |
+|---|---|
+| `bc-tasystem-2026-live` | Production web, Caddy, PostgreSQL, media and static files. Use this project for backups. |
+| `bc-tasystem-2026` | First migrated snapshot. Its proxy never opened. Its database is stale. |
+| `bc-tasystem-2024` | Original database and uploads retained for recovery. Web and proxy stopped at cutover. |
+
+The 2026 checkout and live project have different names. Plain `docker compose` can select the wrong installation. Treat the project name, image ID and mounted volumes as part of the release record.
+
+## What changed
+
+On December 17, 2026 Boston time (December 18 UTC), the semester release at commit `9b81845a3aa61730e9b518af80498d42a544820a` replaced the 2024 deployment. The old server checkout used a local merge at `5130a38` with local proxy and Compose changes. Preserve its containers, configuration and certificates. The new system uses Django 5.2, PostgreSQL 15 and Caddy with campus-managed TLS. See the [semester workflow](README.md) for import, closure and reopening.
+
+The first migration passed but the operator prompt expired. The old site reopened. A subsequent preflight stopped on an incomplete TLS chain. The successful attempt added a separate public certificate bundle with the missing intermediates, verified HTTPS, stopped the old proxy and web, and took another backup. That **last** backup is the rollback baseline. The new project restored it into fresh volumes. The 2026 signing key changed, so users should expect to sign in again.
+
+Five migrations ran — applications 0007, offers 0002 and courses 0003 through 0005. Courses now reference semesters. Applications and offers follow the course semester and have their own activity flags. The conversion retired the old text term column. Spring 2027 was explicitly made current. Semester reopening restores a closure snapshot within 2026. It does not roll back deployment.
+
+Before launch the operator verified aggregate counts, uploaded-file references and 14 role pages with delivery suppressed. The web health check passed with SMTP configured, then Caddy opened. HTTPS returned 200 and the certificate chain verified. These checks do not prove external mail delivery. Confirm receipt separately with an approved mailbox.
+
+## Identify production and make a backup
+
+On the Docker host, use Bash as the deployment owner. Run these definitions again in each new shell. Stop if the service names or mounts differ. The expected database and media volumes end in `-live_postgres_data` and `-live_media`.
+
+```bash
+cd "$HOME/bc-tasystem-2026" || exit 1
+live() { sudo docker compose -p bc-tasystem-2026-live -f docker-compose.prod.yml -f docker-compose.campus.yml "$@"; }
+live ps -a
+sudo docker ps -a --filter name=bc-tasystem --format '{{.Names}} {{.Status}}'
+sudo docker inspect --format '{{.Name}} {{.Image}} {{range .Mounts}}{{.Name}} {{end}}' bc-tasystem-2026-live-db-1 bc-tasystem-2026-live-web-1
+```
+
+**Always set TA_PROJECT.** The original helpers default to 2024. The following works with a running or stopped web container and a running database. Keep the printed directory. This command runs once. See the nightly backup section for the independent timer.
+
+```bash
+TA_PROJECT=bc-tasystem-2026-live bash scripts/backup.sh
+```
+
+Set FINAL to the exact absolute directory printed by that successful run. Verify the project and all files before continuing.
+
+```bash
+read -r -p 'Verified backup directory > ' FINAL
+(cd "${FINAL:?}" && grep -Fx 'Project bc-tasystem-2026-live' manifest.txt &&
+ sha256sum -c SHA256SUMS && gzip -t media.tar.gz &&
+ tar -tzf media.tar.gz >/dev/null &&
+ sudo docker exec -i bc-tasystem-2026-live-db-1 pg_restore --list < database.dump >/dev/null)
+```
+
+Stop on errors. Keep another verified copy in approved encrypted storage. Transfer the entire directory, including SHA256SUMS, and run `shasum -a 256 -c SHA256SUMS` inside the copy on macOS. A live backup may span concurrent writes. Use the freeze below for a consistent rollback point. Checksums alone do not establish restorability. Test a full restore in isolated storage with the matching release and outbound email disabled. The original rehearsal script expects the pre-migration schema and must not be used to validate a post-launch dump.
+
+### Restore a backup to an isolated recovery environment
+
+Use a separate, disposable Compose project on a recovery host with the correct release, an empty database and empty media volume, outbound email disabled and no proxy or public ports. Never use the live or retained projects for these commands. Define `recovery` as a shell function for that isolated Compose project only. Verify its resolved database and media mounts and the archive checksums first. Start only its database. The following example assumes the 2026 service layout and a media archive rooted at `./`. Check the archive layout before extraction.
+
+```bash
+recovery exec -T db sh -ec 'pg_restore -1 --no-owner --no-privileges -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "${FINAL:?}/database.dump"
+recovery run --rm --no-deps -T web sh -ec 'test -z "$(ls -A /app/src/media)" && tar --strip-components=1 --no-same-owner -xzf - -C /app/src/media' < "${FINAL:?}/media.tar.gz"
+recovery run --rm --no-deps -T web python manage.py migrate --check
+```
+
+Stop after any error. Compare all five manifest counts, referenced files and current semester against the backup source. Check read-only views as each role. The historical 2024 release requires its own matching stack. Backups exclude signing keys, OAuth configuration, TLS keys and Docker images. Preserve them separately in approved storage.
+
+## Incident decision
+
+- For a wrong semester or accidental closure, use Manage Semesters. Inspect changes before reopening.
+- For a web or TLS issue, preserve the current database and fix the service first. A site rollback is rarely necessary.
+- For suspected corruption or a required return to 2024, obtain owner approval for downtime and follow the checkpoints below. Do not execute them as one unattended script.
+
+### 1. Freeze and preserve 2026
+
+Arrange an upstream maintenance restriction that allows only the operator. Pause jobs and other writers. Keep it in place through verification. Run the identification commands above first.
+
+```bash
+live stop -t 60 caddy web
+live ps -a
+```
+
+Confirm both stopped and the live database is running. **Now repeat the backup and verification steps above.** Retain the post-launch database, media, configuration, image IDs and a second protected copy. If backup fails, stop here and recover access to the current data before attempting a switch.
+
+### 2. Decide whether a return to 2024 is safe
+
+Restore the final pre-cutover backup and the frozen live backup separately in isolated environments using matching code. Compare records by stable IDs, including edits, deletions, profiles, applications, answers, offers, decisions, TA assignments and uploaded-file hashes. Counts alone cannot detect edits. Account for notifications already sent. Keep student data out of tickets and logs.
+
+**There is no automatic downgrade.** Have the owner approve a reconciliation record. Map semester references back to legacy term text and preserve 2026-only fields and closure history separately. Test any data transfer on a clone first. If changes cannot be represented safely, repair 2026 and resume it. Do not open the stale database. If legacy storage is damaged, restore the verified pre-cutover dump and media to fresh isolated storage with the matching old code and review the recovery plan before routing traffic.
+
+### 3. Switch only after reconciliation and approval
+
+The following assumes the retained 2024 containers and storage are intact and approved, 2026 web and Caddy are stopped, and public traffic is still restricted. Confirm the old database is running before starting web. Inspect the old proxy's certificate chain and uploaded-file access policy first. The 2026 chain fix and media restrictions do not automatically apply to 2024.
+
+```bash
+sudo docker inspect -f '{{.State.Running}}' bc-tasystem-2024-db-1
+```
+
+Proceed only on `true`. Start web, then wait for `healthy` before starting the proxy.
+
+```bash
+sudo docker start bc-tasystem-2024-web-1
+sudo docker inspect -f '{{.State.Health.Status}}' bc-tasystem-2024-web-1
+```
+
+```bash
+sudo docker start bc-tasystem-2024-caddy-1
+```
+
+Check HTTPS with a clean trust store, Google login, all roles, course visibility, decisions, assignments, authorized downloads and denied anonymous access. Compare against reconciled records. Require owner sign-off before removing the restriction. Record the active project and redirect backup jobs to it. Preserve both versions.
+
+### 4. Resume 2026 if rollback is abandoned
+
+Only if 2024 has accepted no unreconciled writes and the 2026 storage is intact. Stop any old proxy and web that were started. Keep the access restriction in place.
+
+```bash
+sudo docker stop bc-tasystem-2024-caddy-1 bc-tasystem-2024-web-1
+live start web
+live ps
+```
+
+Wait for healthy web, then run `live start caddy`. Repeat the checks above and verify the current semester. If either system accepted writes, reconcile them first. Do not run both web installations as writers.
+
+## Renewal and follow-up
+
+The 2026 proxy uses a separate full-chain file. When campus renews the certificate, rebuild that bundle with the new leaf and required intermediates, verify hostname, expiry and key pairing, validate Caddy, then reload or recreate the proxy under change control. A replacement of the old leaf alone will not update the live bundle. Verify HTTPS from a clean client. Keep the shared certificate directory available even after retiring the old installation.
+
+## Nightly backups and post-launch rehearsal
+
+The release tag `v2026.1.0` identifies the application code deployed at cutover. The later main branch adds operating procedures and tools. Use a separate reviewed checkout for maintenance tools. Do not pull over the production checkout.
+
+On a Linux Docker host using systemd, review `scripts/install-nightly.sh` and `scripts/backup.sh` before running `sudo bash scripts/install-nightly.sh` once. It refuses to replace existing files, runs a backup first, and enables the timer after verifying that backup. The service uses a root-owned script and the production project explicitly. It does not depend on an interactive sudo session. The timer runs daily at 02:15 server local time, with catch-up after downtime. A live backup does not freeze uploads or database writes. Use the incident freeze for a synchronized rollback point.
+
+```bash
+sudo systemctl list-timers --all bc-ta-2026-live-backup.timer
+sudo systemctl show bc-ta-2026-live-backup.service -p Result -p ExecMainStatus
+sudo journalctl -u bc-ta-2026-live-backup.service -n 25 --no-pager
+sudo du -sh /var/backups/bc-ta-2026-live-backup
+df -h /var
+```
+
+Check the last successful run and available disk space daily. If the service fails, inspect the journal and any partial directory, address the cause, then run `sudo systemctl start bc-ta-2026-live-backup.service` and check again. To pause future runs without removing archives use `sudo systemctl disable --now bc-ta-2026-live-backup.timer`. Resume with `sudo systemctl enable --now bc-ta-2026-live-backup.timer`. Changing the repository script does not update the installed copy.
+
+The timer does not delete files, send alerts, encrypt archives or transfer them off-host. Arrange approved retention, independent protected copies and failure monitoring. Each successful backup has its own private directory under `/var/backups/bc-ta-2026-live-backup`. Protect the archives as student records.
+
+### Verify a current backup on an authorized Mac
+
+Run `bash scripts/fetch-live.sh` to take a separate current backup and download it, or use a verified copy from the timer. With the matching application code and Docker available, run the following from the checkout containing the recovery scripts. Substitute the actual expected current term when it changes.
+
+```bash
+docker build -f Dockerfile.prod -t ta-semester-preflight:local .
+read -r -p 'Local live backup directory > ' BACKUP
+bash scripts/rehearse-live.sh "${BACKUP:?}" "Spring 2027"
+```
+
+The rehearsal checks checksums, restores PostgreSQL and media in temporary containers with no external networking, checks five manifest counts, confirms the current semester and schema, checks file references and exercises 14 role pages. It suppresses delivery and uses test sessions. It does not contact Google or verify SMTP. A failure due to concurrent changes needs investigation and another backup. Do not apply migrations to make a mismatched rehearsal pass.

@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 
-{% block title %}Profile - TA Buzz{% endblock %}
+{% block title %}Profile - TA Connect{% endblock %}
 
 {% block breadcrumb %}
 <nav class="mb-6 text-sm text-gray-500" aria-label="Breadcrumb">
@@ -11,12 +11,20 @@
 {% endblock %}
 
 {% block content %}
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cropperjs@1.6.2/dist/cropper.min.css">
 <div class="mb-8">
     <h1 class="text-2xl font-semibold text-gray-900 tracking-tight">Profile</h1>
     <p class="mt-1 text-gray-500 text-sm">Update your photo, resume, skills, and course history</p>
 </div>
 
-<div class="card-pro rounded-lg overflow-hidden">
+{% if not profile_complete_for_apply %}
+<div class="mb-6 p-4 rounded-lg border border-amber-200 bg-amber-50/90 text-amber-950 text-sm" role="status">
+    <p class="font-semibold">Before you can apply to courses</p>
+    <p class="mt-1 text-amber-900/90">Enter your <strong>8-digit Eagle ID</strong> and <strong>Graduation Year</strong> below, and upload a <strong>resume</strong>.</p>
+</div>
+{% endif %}
+
+<div class="card-pro rounded-lg">
 <form method="post" enctype="multipart/form-data" class="m-0 w-full">
     {% csrf_token %}
 
@@ -48,21 +56,44 @@
                     <input type="number" name="eagleid" value="{% if user.eagleid %}{{ user.eagleid }}{% endif %}" id="id_eagleid" min="0" max="999999999" placeholder="8-digit ID"
                         class="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:ring-2 focus:ring-bc-maroon focus:border-bc-maroon">
                     <p class="text-xs text-gray-400 mt-0.5">Leave blank to clear.</p>
+                    {% if eagleid_error %}
+                    <p class="text-sm text-red-600 mt-1">{{ eagleid_error }}</p>
+                    {% endif %}
+                </div>
+                <div class="mt-3 text-left">
+                    <label for="id_graduation_year" class="block text-xs font-medium text-gray-500 mb-0.5">Graduation Year</label>
+                    {{ profile_form.graduation_year }}
+                    {% if profile_form.graduation_year.errors %}
+                    <p class="mt-1 text-sm text-red-600">{{ profile_form.graduation_year.errors.0 }}</p>
+                    {% endif %}
                 </div>
             </div>
             {% if profile_form.profile_photo.errors %}
             <p class="mt-2 text-sm text-red-600">{{ profile_form.profile_photo.errors.0 }}</p>
             {% endif %}
 
-            <!-- Skills: search + bubbles -->
+            <!-- Skills: search, suggestions, bubbles -->
             <div class="mt-6 w-full">
-                <label class="block text-sm font-bold text-gray-900 mb-2">Skills</label>
-                <div class="relative">
-                    <input type="text" id="skill-search" placeholder="Search skills..." autocomplete="off"
+                <label class="block text-sm font-bold text-gray-900 mb-1" for="skill-search">Skills</label>
+                <p class="text-xs text-gray-500 mb-2">Add skills for your TA profile. Click below to pick from the list, or search and choose from the dropdown.</p>
+                <div class="relative z-20">
+                    <input type="text" id="skill-search" placeholder="Search skills…" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="skill-results" aria-autocomplete="list"
                         class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-bc-maroon focus:border-bc-maroon">
-                    <div id="skill-results" class="absolute left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-10 max-h-40 overflow-y-auto hidden"></div>
+                    <div id="skill-results" role="listbox" class="absolute left-0 right-0 top-full mt-1 bg-white border border-gray-200 rounded-lg shadow-xl z-50 max-h-48 overflow-y-auto hidden"></div>
                 </div>
-                <div id="skill-bubbles" class="flex flex-wrap gap-1.5 mt-2">
+                {% if skills_available_to_add %}
+                <div class="mt-3">
+                    <span class="text-xs font-medium text-gray-500 uppercase tracking-wide">Add a skill</span>
+                    <div id="skill-quick-picks" class="flex flex-wrap gap-1.5 mt-1.5">
+                        {% for skill in skills_available_to_add %}
+                        <button type="button" class="skill-quick-add inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border border-gray-200 bg-white text-gray-700 hover:border-bc-maroon hover:text-bc-maroon hover:bg-bc-maroon/5 transition-colors"
+                            data-skill-id="{{ skill.id }}" data-skill-name="{{ skill.name }}">+ {{ skill.name }}</button>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endif %}
+                <p class="text-xs text-gray-500 mt-2">Your skills <span class="text-gray-400">(saved when you click &ldquo;Save profile&rdquo;)</span></p>
+                <div id="skill-bubbles" class="flex flex-wrap gap-1.5 mt-1 min-h-[1.75rem]">
                     {% for skill in selected_skills %}
                     <span class="skill-bubble inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-bc-maroon/15 text-bc-maroon text-xs font-medium">
                         {{ skill.name }}
@@ -71,7 +102,12 @@
                     </span>
                     {% endfor %}
                 </div>
-                {% if profile_form.skills.errors %}<p class="text-sm text-red-600 mt-1">{{ profile_form.skills.errors.0 }}</p>{% endif %}
+                <div class="mt-4 w-full text-left">
+                    <label for="{{ profile_form.skills_additional.id_for_label }}" class="block text-xs font-medium text-gray-500 mb-1">Other skills (optional)</label>
+                    <p class="text-xs text-gray-500 mb-1">Optional. Max 500 characters.</p>
+                    {{ profile_form.skills_additional }}
+                    {% if profile_form.skills_additional.errors %}<p class="text-sm text-red-600 mt-1">{{ profile_form.skills_additional.errors.0 }}</p>{% endif %}
+                </div>
             </div>
         </div>
 
@@ -115,26 +151,22 @@
             </div>
         </div>
 
-        <!-- Bottom right: Courses and grades -->
+        <!-- Bottom right: Past courses -->
         <div class="card-pro rounded-lg p-6 flex flex-col">
-            <h2 class="text-sm font-bold text-gray-900 tracking-tight mb-1">Courses & Grades</h2>
-            <p class="text-sm text-gray-500 mb-4">List relevant courses and grades for your TA applications.</p>
+            <h2 class="text-sm font-bold text-gray-900 tracking-tight mb-1">Courses</h2>
+            <p class="text-sm text-gray-500 mb-4">List relevant courses you&rsquo;ve taken for your TA applications.</p>
             {{ course_formset.management_form }}
             <div id="course-formset-container" class="space-y-3">
                 {% for form in course_formset %}
-                <div class="past-course-row grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_5.5rem_auto] gap-4 items-end p-4 rounded-lg bg-gray-50/80 border border-gray-100 text-sm transition-opacity" data-delete-target="">
+                <div class="past-course-row grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-4 items-end p-4 rounded-lg bg-gray-50/80 border border-gray-100 text-sm transition-opacity" data-delete-target="">
                     {% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
-                    <div class="min-w-0">
+                    <div class="min-w-0 w-full">
                         <label class="block text-xs font-medium text-gray-500 uppercase tracking-wide mb-1.5">Course</label>
                         {{ form.course_selection }}
                     </div>
-                    <div class="custom-course-wrap min-w-0 {% if form.course_selection.value != '__custom__' %}hidden{% endif %}">
+                    <div class="custom-course-wrap min-w-0 {% if form.course_selection.value != '__custom__' %}invisible pointer-events-none{% endif %}">
                         <label class="block text-xs font-medium text-gray-500 uppercase tracking-wide mb-1.5">Custom</label>
                         {{ form.custom_course_name }}
-                    </div>
-                    <div class="min-w-0">
-                        <label class="block text-xs font-medium text-gray-500 uppercase tracking-wide mb-1.5">Grade</label>
-                        {{ form.grade }}
                     </div>
                     {% if course_formset.can_delete %}
                     <div class="flex items-center pb-0.5">
@@ -146,10 +178,9 @@
                         </label>
                     </div>
                     {% endif %}
-                    {% if form.course_selection.errors or form.grade.errors %}
+                    {% if form.course_selection.errors %}
                     <div class="col-span-full text-red-600 text-xs mt-1">
                         {% if form.course_selection.errors %}{{ form.course_selection.errors.0 }}{% endif %}
-                        {% if form.grade.errors %}{{ form.grade.errors.0 }}{% endif %}
                     </div>
                     {% endif %}
                 </div>
@@ -161,19 +192,15 @@
             </button>
 
             <div id="empty-course-form" class="hidden">
-                <div class="past-course-row empty-form-template grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_5.5rem_auto] gap-4 items-end p-4 rounded-lg bg-gray-50/80 border border-gray-100 text-sm" data-delete-target="">
+                <div class="past-course-row empty-form-template grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-4 items-end p-4 rounded-lg bg-gray-50/80 border border-gray-100 text-sm" data-delete-target="">
                     {% for hidden in course_formset.empty_form.hidden_fields %}{{ hidden }}{% endfor %}
-                    <div class="min-w-0">
+                    <div class="min-w-0 w-full">
                         <label class="block text-xs font-medium text-gray-500 uppercase tracking-wide mb-1.5">Course</label>
                         {{ course_formset.empty_form.course_selection }}
                     </div>
-                    <div class="custom-course-wrap min-w-0 hidden">
+                    <div class="custom-course-wrap min-w-0 invisible pointer-events-none">
                         <label class="block text-xs font-medium text-gray-500 uppercase tracking-wide mb-1.5">Custom</label>
                         {{ course_formset.empty_form.custom_course_name }}
-                    </div>
-                    <div class="min-w-0">
-                        <label class="block text-xs font-medium text-gray-500 uppercase tracking-wide mb-1.5">Grade</label>
-                        {{ course_formset.empty_form.grade }}
                     </div>
                     {% if course_formset.can_delete %}
                     <div class="flex items-center pb-0.5">
@@ -198,6 +225,44 @@
 </form>
 </div>
 
+<!-- Profile photo crop modal -->
+<style>
+    #crop-backdrop { transition: opacity 0.2s ease; }
+    #crop-card    { transition: opacity 0.2s ease, transform 0.2s ease; }
+    /* Circle overlay on the cropper box */
+    .cropper-view-box,
+    .cropper-face { border-radius: 50%; }
+    .cropper-view-box { outline-color: rgba(255,255,255,0.75); }
+</style>
+<div id="crop-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 hidden" role="dialog" aria-modal="true" aria-labelledby="crop-modal-title">
+    <div id="crop-backdrop" class="absolute inset-0 bg-black/60 backdrop-blur-sm opacity-0"></div>
+    <div id="crop-card" class="relative bg-white rounded-xl shadow-2xl border border-gray-200/80 p-6 w-full max-w-sm opacity-0 scale-95">
+        <div class="flex items-center justify-between mb-4">
+            <h3 id="crop-modal-title" class="text-base font-semibold text-gray-900">Crop Photo</h3>
+            <button type="button" id="crop-cancel-x" aria-label="Close"
+                class="p-1.5 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+            </button>
+        </div>
+        <div class="rounded-lg overflow-hidden bg-gray-900" style="height:300px;">
+            <img id="crop-image" src="" alt="" style="display:block;max-width:100%;max-height:100%;">
+        </div>
+        <p class="mt-3 text-xs text-gray-500 text-center">Drag to reposition · handles to resize</p>
+        <div class="mt-4 flex gap-3">
+            <button type="button" id="crop-cancel-btn"
+                class="flex-1 px-4 py-2.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors">
+                Cancel
+            </button>
+            <button type="button" id="crop-confirm"
+                class="flex-1 px-4 py-2.5 text-sm font-medium text-white bg-bc-maroon hover:bg-bc-maroon-700 rounded-lg transition-colors">
+                Use Photo
+            </button>
+        </div>
+    </div>
+</div>
+
 <script type="application/json" id="profile-skills-data">{{ all_skills_json|safe }}</script>
 <script type="application/json" id="profile-selected-ids-data">{{ selected_skill_ids_json|safe }}</script>
 <script>
@@ -208,23 +273,88 @@
     var addBtn = document.getElementById('add-course-btn');
     var photoInput = document.getElementById('id_profile_photo');
 
+    var cropModal = document.getElementById('crop-modal');
+    var cropBackdrop = document.getElementById('crop-backdrop');
+    var cropCard = document.getElementById('crop-card');
+    var cropImage = document.getElementById('crop-image');
+    var cropConfirmBtn = document.getElementById('crop-confirm');
+    var cropper = null;
+    var originalFile = null;
+
+    function openCropModal(file) {
+        originalFile = file;
+        var reader = new FileReader();
+        reader.onload = function(e) {
+            cropImage.src = e.target.result;
+            cropModal.classList.remove('hidden');
+            document.body.style.overflow = 'hidden';
+            requestAnimationFrame(function() {
+                cropBackdrop.style.opacity = '1';
+                cropCard.style.opacity = '1';
+                cropCard.style.transform = 'scale(1)';
+            });
+            if (cropper) { cropper.destroy(); cropper = null; }
+            cropper = new Cropper(cropImage, {
+                aspectRatio: 1,
+                viewMode: 1,
+                dragMode: 'move',
+                cropBoxMovable: true,
+                cropBoxResizable: true,
+                toggleDragModeOnDblclick: false,
+                background: false,
+            });
+        };
+        reader.readAsDataURL(file);
+    }
+
+    function closeCropModal() {
+        cropBackdrop.style.opacity = '0';
+        cropCard.style.opacity = '0';
+        cropCard.style.transform = 'scale(0.95)';
+        setTimeout(function() {
+            cropModal.classList.add('hidden');
+            document.body.style.overflow = '';
+            if (cropper) { cropper.destroy(); cropper = null; }
+        }, 200);
+    }
+
     if (photoInput) {
         photoInput.addEventListener('change', function() {
             var file = this.files[0];
-            if (file && file.type.startsWith('image/')) {
-                var reader = new FileReader();
-                reader.onload = function(e) {
-                    var preview = document.getElementById('profile-photo-preview');
-                    var placeholder = preview && preview.nextElementSibling;
-                    if (preview) {
-                        preview.src = e.target.result;
-                        preview.alt = 'Profile';
-                        preview.classList.remove('hidden');
-                        if (placeholder) placeholder.classList.add('hidden');
-                    }
-                };
-                reader.readAsDataURL(file);
-            }
+            if (file && file.type.startsWith('image/')) openCropModal(file);
+            this.value = '';
+        });
+    }
+
+    ['crop-cancel-x', 'crop-cancel-btn'].forEach(function(id) {
+        var btn = document.getElementById(id);
+        if (btn) btn.addEventListener('click', closeCropModal);
+    });
+    document.getElementById('crop-backdrop').addEventListener('click', closeCropModal);
+    document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape' && !cropModal.classList.contains('hidden')) closeCropModal();
+    });
+
+    if (cropConfirmBtn) {
+        cropConfirmBtn.addEventListener('click', function() {
+            if (!cropper) return;
+            cropper.getCroppedCanvas({ width: 400, height: 400 }).toBlob(function(blob) {
+                var fileName = (originalFile && originalFile.name) ? originalFile.name : 'photo.jpg';
+                var croppedFile = new File([blob], fileName, { type: 'image/jpeg', lastModified: Date.now() });
+                var dt = new DataTransfer();
+                dt.items.add(croppedFile);
+                photoInput.files = dt.files;
+                var url = URL.createObjectURL(blob);
+                var preview = document.getElementById('profile-photo-preview');
+                var placeholder = preview && preview.nextElementSibling;
+                if (preview) {
+                    preview.src = url;
+                    preview.alt = 'Profile';
+                    preview.classList.remove('hidden');
+                    if (placeholder) placeholder.classList.add('hidden');
+                }
+                closeCropModal();
+            }, 'image/jpeg', 0.92);
         });
     }
 
@@ -241,6 +371,23 @@
             var forVal = label.getAttribute('for');
             if (forVal) label.setAttribute('for', forVal.replace('__prefix__', nextIndex));
         });
+        var courseSelect = newRow.querySelector('select[name*="course_selection"]');
+        if (courseSelect) {
+            courseSelect.value = '';
+        }
+        var customWrap = newRow.querySelector('.custom-course-wrap');
+        if (customWrap) {
+            customWrap.classList.add('invisible', 'pointer-events-none');
+        }
+        var customInput = newRow.querySelector('input[name*="custom_course_name"]');
+        if (customInput) {
+            customInput.value = '';
+        }
+        var delCb = newRow.querySelector('input[name*="-DELETE"]');
+        if (delCb) {
+            delCb.checked = false;
+        }
+        newRow.classList.remove('opacity-50');
         container.appendChild(newRow);
         totalFormsInput.value = nextIndex + 1;
     }
@@ -266,10 +413,15 @@
         });
     }
 
+    function setCustomCourseWrapVisible(wrap, show) {
+        if (!wrap) return;
+        wrap.classList.toggle('invisible', !show);
+        wrap.classList.toggle('pointer-events-none', !show);
+    }
     container.addEventListener('change', function(e) {
         if (e.target.matches('select[name*="course_selection"]')) {
             var wrap = e.target.closest('.past-course-row').querySelector('.custom-course-wrap');
-            if (wrap) wrap.classList.toggle('hidden', e.target.value !== '__custom__');
+            setCustomCourseWrapVisible(wrap, e.target.value === '__custom__');
         }
         if (e.target.matches('input[name*="-DELETE"]')) {
             var row = e.target.closest('.past-course-row');
@@ -293,41 +445,74 @@
     var bubblesDiv = document.getElementById('skill-bubbles');
 
     function getSelectedIds() {
-        return Array.from(bubblesDiv.querySelectorAll('input[name="skills"]')).map(function(inp) { return inp.value; });
+        return Array.from(bubblesDiv.querySelectorAll('input[name="skills"]')).map(function(inp) { return String(inp.value); });
+    }
+
+    function setListboxOpen(open) {
+        if (searchInput) searchInput.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+
+    function removeQuickPickButton(skillId) {
+        var sid = String(skillId);
+        var qp = document.querySelector('#skill-quick-picks .skill-quick-add[data-skill-id="' + sid + '"]');
+        if (qp) qp.remove();
+        var wrap = document.getElementById('skill-quick-picks');
+        var section = wrap && wrap.closest('.mt-3');
+        if (section && wrap && wrap.children.length === 0) section.classList.add('hidden');
     }
 
     function addSkill(id, name) {
-        if (getSelectedIds().indexOf(id) >= 0) return;
+        var sid = String(id);
+        if (getSelectedIds().indexOf(sid) >= 0) return;
         var bubble = document.createElement('span');
         bubble.className = 'skill-bubble inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-bc-maroon/15 text-bc-maroon text-xs font-medium';
         bubble.appendChild(document.createTextNode(name + ' '));
         var btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'remove-skill ml-0.5 hover:text-bc-maroon-700';
-        btn.setAttribute('data-skill-id', id);
-        btn.setAttribute('aria-label', 'Remove');
+        btn.setAttribute('data-skill-id', sid);
+        btn.setAttribute('aria-label', 'Remove ' + name);
         btn.textContent = '\u00D7';
         var hidden = document.createElement('input');
         hidden.type = 'hidden';
         hidden.name = 'skills';
-        hidden.value = id;
+        hidden.value = sid;
         bubble.appendChild(btn);
         bubble.appendChild(hidden);
         bubblesDiv.appendChild(bubble);
         searchInput.value = '';
         resultsDiv.classList.add('hidden');
         resultsDiv.innerHTML = '';
+        setListboxOpen(false);
+        removeQuickPickButton(sid);
     }
 
     function removeSkill(id) {
-        var bubble = bubblesDiv.querySelector('.skill-bubble [data-skill-id="' + id + '"]');
-        if (bubble) bubble.closest('.skill-bubble').remove();
+        var sid = String(id);
+        var el = bubblesDiv.querySelector('.remove-skill[data-skill-id="' + sid + '"]');
+        if (el) el.closest('.skill-bubble').remove();
+        // Restore quick-pick if this skill exists in catalog (page reload on save still canonical)
+        if (allSkills.some(function(s) { return String(s.id) === sid; })) {
+            var skill = allSkills.filter(function(s) { return String(s.id) === sid; })[0];
+            var qp = document.getElementById('skill-quick-picks');
+            if (qp && skill) {
+                var b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'skill-quick-add inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border border-gray-200 bg-white text-gray-700 hover:border-bc-maroon hover:text-bc-maroon hover:bg-bc-maroon/5 transition-colors';
+                b.setAttribute('data-skill-id', skill.id);
+                b.setAttribute('data-skill-name', skill.name);
+                b.textContent = '+ ' + skill.name;
+                qp.appendChild(b);
+                var section = qp.closest('.mt-3');
+                if (section) section.classList.remove('hidden');
+            }
+        }
     }
 
     function showSkillResults() {
         var q = searchInput.value.trim().toLowerCase();
         var selected = getSelectedIds();
-        var available = allSkills.filter(function(s) { return selected.indexOf(s.id) < 0; });
+        var available = allSkills.filter(function(s) { return selected.indexOf(String(s.id)) < 0; });
         var matches = q
             ? available.filter(function(s) { return s.name.toLowerCase().indexOf(q) >= 0; })
             : available;
@@ -336,28 +521,55 @@
         matches.forEach(function(s) {
             var btn = document.createElement('button');
             btn.type = 'button';
-            btn.className = 'block w-full text-left px-3 py-2 text-sm hover:bg-gray-100 first:rounded-t-lg last:rounded-b-lg';
+            btn.setAttribute('role', 'option');
+            btn.className = 'block w-full text-left px-3 py-2 text-sm hover:bg-gray-100 focus:bg-gray-100 focus:outline-none first:rounded-t-lg last:rounded-b-lg';
             btn.textContent = s.name;
-            btn.addEventListener('click', function() { addSkill(s.id, s.name); });
+            btn.addEventListener('mousedown', function(ev) {
+                ev.preventDefault();
+                addSkill(s.id, s.name);
+            });
             resultsDiv.appendChild(btn);
         });
-        resultsDiv.classList.toggle('hidden', matches.length === 0);
+        var show = matches.length > 0 && document.activeElement === searchInput;
+        resultsDiv.classList.toggle('hidden', !show);
+        setListboxOpen(show);
     }
 
     if (searchInput && resultsDiv && bubblesDiv) {
         searchInput.addEventListener('input', showSkillResults);
         searchInput.addEventListener('blur', function() {
-            setTimeout(function() { resultsDiv.classList.add('hidden'); }, 150);
+            setTimeout(function() {
+                resultsDiv.classList.add('hidden');
+                setListboxOpen(false);
+            }, 200);
         });
         searchInput.addEventListener('focus', function() {
             showSkillResults();
+        });
+        resultsDiv.addEventListener('mousedown', function(ev) {
+            ev.preventDefault();
         });
         bubblesDiv.addEventListener('click', function(e) {
             if (e.target.classList.contains('remove-skill')) {
                 removeSkill(e.target.getAttribute('data-skill-id'));
             }
         });
+        document.addEventListener('click', function(e) {
+            if (!searchInput || !resultsDiv) return;
+            if (e.target === searchInput || resultsDiv.contains(e.target)) return;
+            resultsDiv.classList.add('hidden');
+            setListboxOpen(false);
+        });
+        var qp = document.getElementById('skill-quick-picks');
+        if (qp) {
+            qp.addEventListener('click', function(e) {
+                var t = e.target.closest('.skill-quick-add');
+                if (!t) return;
+                addSkill(t.getAttribute('data-skill-id'), t.getAttribute('data-skill-name') || '');
+            });
+        }
     }
 })();
 </script>
+<script src="https://cdn.jsdelivr.net/npm/cropperjs@1.6.2/dist/cropper.min.js"></script>
 {% endblock %}

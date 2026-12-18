@@ -142,3 +142,9 @@ media/
 
 # todo
 /todo.txt
+*.sqlite3*
+*.dump
+*.pem
+*.key
+deploy/certs/
+*.tar.gz

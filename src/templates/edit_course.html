@@ -1,12 +1,12 @@
 {% extends 'base.html' %}
 
-{% block title %}Edit Course - TA Buzz{% endblock %}
+{% block title %}Edit Course - TA Connect{% endblock %}
 
 {% block breadcrumb %}
 <nav class="mb-6 text-sm text-gray-500" aria-label="Breadcrumb">
     <a href="{% url 'dashboard' %}" class="hover:text-bc-maroon transition-colors">Home</a>
     <span class="mx-1.5">/</span>
-    <a href="{% url 'courses' %}" class="hover:text-bc-maroon transition-colors">Courses</a>
+    <a href="{% url 'courses' %}?page={{ page_number }}" class="hover:text-bc-maroon transition-colors">Courses</a>
     <span class="mx-1.5">/</span>
     <span class="text-gray-800 font-medium">Edit Course</span>
 </nav>
@@ -46,12 +46,12 @@
                     {% endif %}
                 </div>
                 <div>
-                    <label for="{{ form.term.id_for_label }}" class="block text-sm font-medium text-gray-700 mb-1">
-                        {{ form.term.label }}
+                    <label for="{{ form.semester.id_for_label }}" class="block text-sm font-medium text-gray-700 mb-1">
+                        {{ form.semester.label }}
                     </label>
-                    {{ form.term }}
-                    {% if form.term.errors %}
-                    <p class="mt-1 text-sm text-red-600">{{ form.term.errors.0 }}</p>
+                    {{ form.semester }}
+                    {% if form.semester.errors %}
+                    <p class="mt-1 text-sm text-red-600">{{ form.semester.errors.0 }}</p>
                     {% endif %}
                 </div>
                 <div>
@@ -105,10 +105,10 @@
             <h3 class="text-lg font-bold text-gray-900 mb-4">Schedule & Location</h3>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
                 <div>
-                    <label for="{{ form.timeslot.id_for_label }}" class="block text-sm font-medium text-gray-700 mb-1">
+                    <label for="ts_start" class="block text-sm font-medium text-gray-700 mb-1">
                         {{ form.timeslot.label }}
                     </label>
-                    {{ form.timeslot }}
+                    {% include 'components/timeslot_picker.html' %}
                     {% if form.timeslot.errors %}
                     <p class="mt-1 text-sm text-red-600">{{ form.timeslot.errors.0 }}</p>
                     {% endif %}
@@ -169,16 +169,62 @@
 
             <!-- Actions -->
             <div class="flex items-center justify-end gap-3 pt-4 border-t border-gray-100">
-                <a href="{% url 'courses' %}"
+                <a href="{% url 'courses' %}?page={{ page_number }}"
                     class="text-gray-700 bg-white border border-gray-300 focus:ring-4 focus:outline-none focus:ring-gray-100 font-medium rounded-lg text-sm px-5 py-2.5 hover:bg-gray-50 focus:z-10 transition-colors">
                     Cancel
                 </a>
                 <button type="submit"
-                    class="text-white bg-gradient-to-r from-bc-maroon to-bc-maroon-700 hover:from-bc-maroon-700 hover:to-bc-maroon-800 focus:ring-4 focus:ring-bc-maroon-300 font-medium rounded-lg text-sm px-5 py-2.5 focus:outline-none transition-all shadow-md hover:shadow-lg">
+                    class="text-white font-medium rounded-lg text-sm px-5 py-2.5 focus:outline-none transition-all shadow-md hover:shadow-lg border-0 bg-bc-maroon hover:bg-bc-maroon-700 focus:ring-2 focus:ring-bc-maroon-400 focus:ring-offset-2">
                     Update Course
                 </button>
             </div>
         </form>
     </div>
+
+    {% if user.is_superuser %}
+    <div class="card-pro rounded-lg p-6 mt-6 border border-red-200">
+        <h3 class="text-lg font-bold text-red-700 mb-2">Delete Course</h3>
+        <p class="text-sm text-gray-600 mb-4">Permanently delete this course and all associated applications and offers. This cannot be undone.</p>
+        <button type="button" onclick="openModal('delete-modal')" class="inline-flex items-center px-4 py-2 text-sm font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded-lg ring-1 ring-inset ring-red-600/20 transition-colors">Delete course</button>
+    </div>
+
+    <!-- Delete confirmation modal -->
+    <div id="delete-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center">
+        <div class="modal-backdrop fixed inset-0 bg-black/40" onclick="closeModal('delete-modal')"></div>
+        <div class="modal-panel relative bg-white rounded-xl shadow-xl max-w-md w-full mx-4 p-6">
+            <h3 class="text-lg font-semibold text-gray-900 mb-2">Delete {{ course.course }}?</h3>
+            <p class="text-sm text-gray-600 mb-6">This will permanently delete <strong>{{ course.course }} — {{ course.course_title }}</strong> and all associated applications and offers. This cannot be undone.</p>
+            <div class="flex justify-end gap-3">
+                <button type="button" onclick="closeModal('delete-modal')" class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors">Cancel</button>
+                <form method="post" action="{% url 'delete_course' course.id %}">
+                    {% csrf_token %}
+                    <button type="submit" class="px-4 py-2 text-sm font-medium text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors">Delete</button>
+                </form>
+            </div>
+        </div>
+    </div>
+    {% endif %}
 </div>
+
+<style>
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fadeOut { from { opacity: 1; } to { opacity: 0; } }
+@keyframes scaleIn { from { opacity: 0; transform: scale(0.95) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+@keyframes scaleOut { from { opacity: 1; transform: scale(1) translateY(0); } to { opacity: 0; transform: scale(0.95) translateY(8px); } }
+.modal-backdrop { animation: fadeIn 0.2s ease-out; }
+.modal-panel { animation: scaleIn 0.2s ease-out; }
+.modal-closing .modal-backdrop { animation: fadeOut 0.15s ease-in forwards; }
+.modal-closing .modal-panel { animation: scaleOut 0.15s ease-in forwards; }
+</style>
+<script>
+function openModal(id) {
+    var el = document.getElementById(id);
+    el.classList.remove('hidden', 'modal-closing');
+}
+function closeModal(id) {
+    var el = document.getElementById(id);
+    el.classList.add('modal-closing');
+    setTimeout(function() { el.classList.add('hidden'); el.classList.remove('modal-closing'); }, 150);
+}
+</script>
 {% endblock %}

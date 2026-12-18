@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 
-{% block title %}Dashboard - TA Buzz{% endblock %}
+{% block title %}Dashboard - TA Connect{% endblock %}
 
 {% block breadcrumb %}
 <nav class="mb-6 text-sm text-gray-500" aria-label="Breadcrumb">
@@ -34,11 +34,23 @@
         <p class="text-2xl font-semibold text-gray-900 mt-1">{{ active_courses_count }}</p>
         <p class="text-xs text-blue-600 mt-1">Seeking TAs</p>
     </div>
-    <div class="card-pro rounded-lg p-5">
+    <a href="{% url 'users_list' %}" class="card-pro rounded-lg p-5 block no-underline hover:shadow-md transition-shadow">
         <p class="text-xs font-bold text-gray-900 uppercase tracking-wider">Total users</p>
         <p class="text-2xl font-semibold text-gray-900 mt-1">{{ total_users_count }}</p>
-        <p class="text-xs text-blue-600 mt-1">Students & professors</p>
-    </div>
+        <p class="text-xs text-bc-maroon mt-1">View all users →</p>
+    </a>
+</div>
+
+<!-- Quick links -->
+<div class="flex flex-wrap gap-2 mb-6">
+    <a href="{% url 'onboarding_status' %}" class="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-200 hover:bg-gray-50 rounded-md transition-colors shadow-sm">
+        <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>
+        Onboarding status
+    </a>
+    <a href="{% url 'export_schedule' %}" class="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-200 hover:bg-gray-50 rounded-md transition-colors shadow-sm">
+        <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+        Export schedule
+    </a>
 </div>
 
 <!-- Main Content Grid -->

@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+
+{% block title %}Welcome - TA Connect{% endblock %}
+
+{% block breadcrumb %}{% endblock %}
+
+{% block content %}
+<div class="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-slate-900/40 backdrop-blur-sm" aria-modal="true" role="dialog" aria-labelledby="welcome-title">
+    <div class="card-pro max-w-md w-full rounded-2xl shadow-xl border border-gray-200/90 p-8 sm:p-10 text-center animate-fade-in">
+        <h1 id="welcome-title" class="font-bc-brand text-3xl sm:text-4xl font-bold text-bc-maroon tracking-tight">
+            Welcome to TA Connect
+        </h1>
+        <p class="mt-4 text-gray-700 text-base leading-relaxed">
+            Let&rsquo;s create your profile so you can browse courses and apply for TA positions.
+        </p>
+        <form method="post" class="mt-6">
+            {% csrf_token %}
+            <div class="text-left bg-gray-50 border border-gray-200 rounded-lg p-4">
+                <label class="inline-flex items-start gap-3 text-sm text-gray-700 cursor-pointer">
+                    <input
+                        type="checkbox"
+                        name="bc_student_worker"
+                        value="1"
+                        class="mt-0.5 h-4 w-4 rounded border-gray-300 text-bc-maroon focus:ring-bc-maroon"
+                    >
+                    <span class="leading-snug">I have previously been a Boston College student worker (TA or other student job).</span>
+                </label>
+                <p class="mt-2 text-xs text-gray-500 pl-7">
+                    If yes, you likely do not need to complete the TA Connect onboarding checklist when you accept a TA offer.
+                </p>
+            </div>
+            <button type="submit"
+                class="mt-5 w-full inline-flex items-center justify-center px-8 py-3 rounded-lg text-base font-semibold text-gray-900 bg-bc-gold hover:bg-bc-gold-500 focus:outline-none focus:ring-4 focus:ring-bc-gold/40 transition-colors shadow-sm">
+                Get started
+            </button>
+        </form>
+        <p class="mt-5 text-xs text-gray-500">
+            You&rsquo;ll need your <span class="font-medium text-gray-700">8-digit Eagle ID</span>, <span class="font-medium text-gray-700">Graduation Year</span>, and a <span class="font-medium text-gray-700">resume</span> before you can submit applications.
+        </p>
+    </div>
+</div>
+{% endblock %}

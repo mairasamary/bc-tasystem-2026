@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 
-{% block title %}Offers - TA Buzz{% endblock %}
+{% block title %}Offers - TA Connect{% endblock %}
 
 {% block breadcrumb %}
 <nav class="mb-6 text-sm text-gray-500" aria-label="Breadcrumb">
@@ -13,7 +13,7 @@
 {% block content %}
 <div class="mb-8">
     <h1 class="text-2xl font-semibold text-gray-900 tracking-tight">Offers</h1>
-    <p class="mt-1 text-gray-500 text-sm">All offers sent</p>
+    <p class="mt-1 text-gray-500 text-sm">Offers for the current semester</p>
 </div>
 
 <div class="card-pro rounded-xl overflow-hidden border border-gray-200/80 shadow-sm">
@@ -34,20 +34,17 @@
                     <td class="px-6 py-4 font-medium text-gray-900 whitespace-nowrap">{{ offer.recipient.get_full_name }}</td>
                     <td class="px-6 py-4 text-gray-600">{{ offer.course.course }}</td>
                     <td class="px-6 py-4 text-gray-600">{{ offer.created_at|date:"M d, Y" }}</td>
-                    <td class="px-6 py-4">
-                        {% if offer.get_status == 'PENDING' %}
-                        <span class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium bg-amber-50 text-amber-800 ring-1 ring-amber-200/60">Pending</span>
-                        {% elif offer.get_status == 'ACCEPTED' %}
-                        <span class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200/60">Accepted</span>
-                        {% elif offer.get_status == 'REJECTED' %}
-                        <span class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium bg-red-50 text-red-800 ring-1 ring-red-200/60">Rejected</span>
-                        {% else %}
-                        <span class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium bg-gray-100 text-gray-600 ring-1 ring-gray-200/60">{{ offer.get_status }}</span>
-                        {% endif %}
-                    </td>
+                    <td class="px-6 py-4">{% include "components/status_badge.html" with status=offer.get_status %}</td>
                     <td class="px-6 py-4">
                         <div class="flex items-center justify-end gap-2 flex-wrap">
                             {% if user == offer.recipient and offer.get_status == 'PENDING' %}
+                            {% if user.has_ta_assignment %}
+                            <span class="text-xs text-gray-500 max-w-[10rem] text-right">You already hold a TA position.</span>
+                            <form action="{% url 'decline_offer' offer.id %}" method="POST" class="inline">
+                                {% csrf_token %}
+                                <button type="submit" class="inline-flex items-center justify-center px-4 py-2 text-sm font-medium text-red-600 hover:text-red-700 hover:bg-red-50 rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-red-500/30 focus:ring-offset-2 border border-transparent hover:border-red-200">Decline</button>
+                            </form>
+                            {% else %}
                             <form action="{% url 'accept_offer' offer.id %}" method="POST" class="inline">
                                 {% csrf_token %}
                                 <button type="submit" class="inline-flex items-center justify-center px-4 py-2 text-sm font-medium text-white bg-bc-navy hover:bg-bc-navy-600 active:bg-bc-navy-700 rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-bc-navy-400 focus:ring-offset-2">Accept</button>
@@ -56,6 +53,7 @@
                                 {% csrf_token %}
                                 <button type="submit" class="inline-flex items-center justify-center px-4 py-2 text-sm font-medium text-red-600 hover:text-red-700 hover:bg-red-50 rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-red-500/30 focus:ring-offset-2 border border-transparent hover:border-red-200">Decline</button>
                             </form>
+                            {% endif %}
                             {% else %}
                             <a href="{% url 'application_detail' offer.application.id %}" class="inline-flex items-center justify-center px-3 py-1.5 text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-md transition-colors">View details</a>
                             {% endif %}

@@ -1,5 +1,5 @@
 from django import forms
-from .models import Course
+from .models import Course, Semester
 from users.models import CustomUser
 
 
@@ -12,14 +12,14 @@ class CourseForm(forms.ModelForm):
     class Meta:
         model = Course
         fields = [
-            'term', 'class_type', 'course', 'section', 'course_title',
+            'semester', 'class_type', 'course', 'section', 'course_title',
             'professor', 'instructor_first_name', 'instructor_last_name',
             'room_name', 'timeslot',
             'max_enroll', 'room_size', 'num_tas',
             'description',
         ]
         widgets = {
-            'term': forms.TextInput(attrs={'class': TAILWIND_INPUT, 'placeholder': 'e.g. Fall 2025'}),
+            'semester': forms.Select(attrs={'class': TAILWIND_SELECT}),
             'class_type': forms.Select(attrs={'class': TAILWIND_SELECT}, choices=[
                 ('Lecture', 'Lecture'),
                 ('Discussion', 'Discussion'),
@@ -35,7 +35,7 @@ class CourseForm(forms.ModelForm):
             'timeslot': forms.TextInput(attrs={'class': TAILWIND_INPUT, 'placeholder': 'e.g. MWF 11:00-11:50'}),
             'max_enroll': forms.NumberInput(attrs={'class': TAILWIND_INPUT, 'placeholder': 'e.g. 30', 'min': 0}),
             'room_size': forms.NumberInput(attrs={'class': TAILWIND_INPUT, 'placeholder': 'e.g. 40', 'min': 0}),
-            'num_tas': forms.NumberInput(attrs={'class': TAILWIND_INPUT, 'placeholder': 'e.g. 2', 'min': 1}),
+            'num_tas': forms.NumberInput(attrs={'class': TAILWIND_INPUT, 'placeholder': 'e.g. 2', 'min': 0}),
             'description': forms.Textarea(attrs={'class': TAILWIND_TEXTAREA, 'rows': 3, 'placeholder': 'Course description (optional)'}),
         }
         labels = {
@@ -53,6 +53,8 @@ class CourseForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields['semester'].queryset = Semester.objects.filter(is_active=True)
+        self.fields['semester'].disabled = not self.instance._state.adding
         self.fields['professor'].queryset = CustomUser.objects.filter(professor=True).order_by('last_name', 'first_name')
         self.fields['professor'].required = False
         self.fields['class_type'] = forms.ChoiceField(
@@ -60,3 +62,25 @@ class CourseForm(forms.ModelForm):
             widget=forms.Select(attrs={'class': TAILWIND_SELECT}),
             label='Class Type',
         )
+
+
+class DestinationField(forms.ModelChoiceField):
+    def label_from_instance(self, semester):
+        state = 'Current' if semester.is_current else 'Available'
+        return f'{semester.name} ({state})'
+
+
+class CourseImportForm(forms.Form):
+    destination = DestinationField(
+        queryset=Semester.objects.filter(is_active=True).order_by('-is_current', 'name'),
+        required=False, empty_label='Use the Term column in the spreadsheet',
+        widget=forms.Select(attrs={'class': TAILWIND_SELECT}),
+        error_messages={'invalid_choice': 'Choose a current or available semester.'},
+    )
+    excel_file = forms.FileField()
+
+    def clean_excel_file(self):
+        workbook = self.cleaned_data['excel_file']
+        if not workbook.name.lower().endswith('.xlsx'):
+            raise forms.ValidationError('Please save the workbook as an .xlsx file.')
+        return workbook

@@ -1,6 +1,6 @@
 from django.views import View
 from django.shortcuts import render, redirect
-from .models import Course
+from .models import Course, Semester
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from openpyxl import load_workbook
 from users.models import CustomUser as User
@@ -9,7 +9,13 @@ from django.views.generic import ListView, DetailView
 from django.contrib import messages
 from users.instructor_data import instructors
 
-from random import randint
+from django.db import transaction
+
+
+def course_key(code, section, class_type):
+    """A section can have different class types in the same semester."""
+    return tuple(" ".join(str(value).split()).casefold()
+                 for value in (code, section, class_type))
 
 
 class UploadView(LoginRequiredMixin, UserPassesTestMixin, View):
@@ -23,15 +29,92 @@ class UploadView(LoginRequiredMixin, UserPassesTestMixin, View):
         messages.success(self.request, "Successfully Uploaded Excel File")
         return render(request, "upload.html")
 
-    def process_excel_file(self, excel_file):
+    @transaction.atomic
+    def process_excel_file(self, excel_file, destination=None):
         workbook = load_workbook(excel_file)
         sheet = workbook.active
+        rows = sheet.iter_rows(values_only=True)
+        header_row = next(rows, None)
+        header_map = self.build_header_map(header_row)
 
-        for row in sheet.iter_rows(values_only=True):
-            if not row[0] or row[0] == "Term":
+        # Serialize imports before reading the catalog, including concurrent uploads.
+        semesters = {
+            " ".join(term.name.split()).casefold(): term
+            for term in Semester.objects.select_for_update().filter(is_active=True).order_by("pk")
+        }
+        if destination is not None:
+            destination = next((s for s in semesters.values() if s.pk == destination.pk), None)
+            if destination is None:
+                raise Semester.DoesNotExist
+        existing = {}
+        added = duplicates = excluded = 0
+        for row in rows:
+            data = self.parse_row_data(row, header_map)
+            if not any(value not in (None, "") for value in row):
                 continue
-            instructor = self.get_or_create_instructor(row)
-            self.create_course(row, instructor)
+            if destination is None and not data["term"]:
+                continue
+            term = " ".join(str(data["term"]).split()).casefold()
+            semester = destination or semesters.get(term)
+            if semester is None:
+                raise Semester.DoesNotExist
+            if semester.pk not in existing:
+                catalog = semester.courses.filter(is_active=True).values_list(
+                    "course", "section", "class_type"
+                )
+                existing[semester.pk] = {course_key(*fields) for fields in catalog}
+            key = course_key(data["course"], data["section"], data["class_type"])
+            if key in existing[semester.pk]:
+                duplicates += 1
+                continue
+            if self.create_course(data, semester):
+                existing[semester.pk].add(key)
+                added += 1
+            else:
+                excluded += 1
+        return added, duplicates, excluded
+
+    def build_header_map(self, header_row):
+        if not header_row:
+            return {}
+        mapping = {}
+        for idx, header in enumerate(header_row):
+            if not header:
+                continue
+            normalized = str(header).strip().lower().replace(" ", "")
+            mapping[normalized] = idx
+        return mapping
+
+    def _get_value(self, row, header_map, key, fallback_index):
+        idx = header_map.get(key, fallback_index)
+        if idx is None:
+            return None
+        if idx >= len(row):
+            return None
+        return row[idx]
+
+    def _to_int(self, value, default=0):
+        try:
+            if value is None or value == "":
+                return default
+            return int(float(value))
+        except (TypeError, ValueError):
+            return default
+
+    def parse_row_data(self, row, header_map):
+        # Supports both new and legacy Excel layouts.
+        return {
+            "term": self._get_value(row, header_map, "term", 0),
+            "class_type": self._get_value(row, header_map, "type", 1),
+            "course": self._get_value(row, header_map, "course", 2),
+            "section": self._get_value(row, header_map, "section", 3),
+            "course_title": self._get_value(row, header_map, "coursetitle", 4),
+            "instructors": self._get_value(row, header_map, "instructors", 5),
+            "room_name": self._get_value(row, header_map, "roomname", 6),
+            "timeslot": self._get_value(row, header_map, "timeslot", 7),
+            "max_enroll": self._to_int(self._get_value(row, header_map, "maxenroll", 8), 0),
+            "room_size": self._to_int(self._get_value(row, header_map, "roomsize", 9), 0),
+        }
 
     def get_email(self, first_name, last_name):
         return (
@@ -40,12 +123,15 @@ class UploadView(LoginRequiredMixin, UserPassesTestMixin, View):
             else instructors[f"{last_name}, {first_name}"]["Short Email"]
         )
 
-    def get_or_create_instructor(self, row):
+    def get_or_create_instructor(self, row_data):
+        instructor_value = row_data.get("instructors")
+        if not instructor_value:
+            instructor_value = "Unknown"
         try:
-            instructor_first_name = row[5].split(",")[1].strip()
-            instructor_last_name = row[5].split(",")[0].strip()
+            instructor_first_name = instructor_value.split(",")[1].strip()
+            instructor_last_name = instructor_value.split(",")[0].strip()
         except:
-            instructor_first_name = row[5]
+            instructor_first_name = str(instructor_value)
             instructor_last_name = ""
 
         email = self.get_email(instructor_first_name, instructor_last_name)
@@ -61,42 +147,46 @@ class UploadView(LoginRequiredMixin, UserPassesTestMixin, View):
         )
 
         if created:
-            instructor.set_password("password")
+            instructor.set_unusable_password()
             instructor.save()
 
         return instructor
 
-    def create_course(self, row, instructor):
+    def create_course(self, row_data, semester):
         excluded_lectures = [
             "Computer Science I",
             "Computer Science II",
             "Computer Organization and Lab",
         ]
 
-        if row[4] in excluded_lectures and row[1] == "Lecture":
+        course_title = str(row_data.get("course_title") or "").strip()
+        class_type = str(row_data.get("class_type") or "").strip()
+        max_enroll = self._to_int(row_data.get("max_enroll"), 0)
+
+        if course_title in excluded_lectures and class_type == "Lecture":
             return
 
-        num_tas = 1 if row[1] == "Discussion" or row[1] == "Lab" else int(row[8]) // 20
+        num_tas = 1 if class_type in ("Discussion", "Lab") else max_enroll // 20
 
         num_tas = 1 if num_tas == 0 else num_tas
 
-        new_class = Course.objects.create(
-            term=row[0],
-            class_type=row[1],
-            course=row[2],
-            section=row[3],
-            course_title=row[4],
+        instructor = self.get_or_create_instructor(row_data)
+        return Course.objects.create(
+            semester=semester,
+            class_type=class_type,
+            course=row_data.get("course"),
+            section=row_data.get("section"),
+            course_title=course_title,
             instructor_first_name=instructor.first_name,
             instructor_last_name=instructor.last_name,
-            room_name=row[6],
-            timeslot=row[7],
-            max_enroll=row[8],
-            room_size=row[9],
+            room_name=str(row_data.get("room_name") or ""),
+            timeslot=str(row_data.get("timeslot") or ""),
+            max_enroll=max_enroll,
+            room_size=self._to_int(row_data.get("room_size"), 0),
             num_tas=num_tas,
-            description=row[4],  # TODO: Add description
+            description=course_title,  # TODO: Add description
             professor=instructor,
         )
-        instructor.courses.add(new_class)
 
     def generate_eagleid(self):
         eagleid = randint(10000000, 99999999)

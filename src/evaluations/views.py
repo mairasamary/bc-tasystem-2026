@@ -5,6 +5,8 @@ from django.db.models import Q
 from django.contrib.auth import get_user_model
 
 from .models import TAEvaluation
+from courses.models import Course
+from courses.semesters import semester_write
 from .forms import TAEvaluationForm
 
 User = get_user_model()
@@ -24,14 +26,15 @@ def _professor_required(view_func):
 
 @login_required
 @_professor_required
+@semester_write
 def evaluation_list(request):
     q = request.GET.get("q", "").strip()
-    evaluations = TAEvaluation.objects.filter(reviewer=request.user).select_related(
+    evaluations = TAEvaluation.objects.filter(course__in=Course.objects.current()).filter(reviewer=request.user).select_related(
         "ta", "course"
     )
 
     if q:
-        all_for_ta = TAEvaluation.objects.filter(
+        all_for_ta = TAEvaluation.objects.filter(course__in=Course.objects.current()).filter(
             Q(ta__first_name__icontains=q) | Q(ta__last_name__icontains=q)
         ).select_related("ta", "course", "reviewer")
         context = {
@@ -51,13 +54,21 @@ def evaluation_list(request):
 
 @login_required
 @_professor_required
+@semester_write
 def evaluation_create(request):
-    form = TAEvaluationForm(professor=request.user)
     ta_id = request.GET.get("ta_id")
     course_id = request.GET.get("course_id")
 
+    archived_course = None
+    if course_id:
+        from django.core.exceptions import ValidationError
+        try:
+            archived_course = request.user.courses.filter(pk=course_id, semester__is_active=False).first()
+        except ValidationError:
+            pass
+    form = TAEvaluationForm(request.POST if request.method == "POST" else None,
+                            professor=request.user, archived_course=archived_course)
     if request.method == "POST":
-        form = TAEvaluationForm(request.POST, professor=request.user)
         if form.is_valid():
             existing = TAEvaluation.objects.filter(
                 reviewer=request.user,
@@ -89,8 +100,11 @@ def evaluation_create(request):
 
 @login_required
 @_professor_required
+@semester_write
 def evaluation_edit(request, pk):
-    evaluation = get_object_or_404(TAEvaluation, pk=pk)
+    evaluation = get_object_or_404(TAEvaluation.objects.filter(
+        Q(course__in=Course.objects.current()) |
+        Q(course__semester__is_active=False, reviewer=request.user)), pk=pk)
     if evaluation.reviewer != request.user:
         messages.error(request, "You can only edit your own evaluations.")
         return redirect("evaluations:list")
@@ -120,8 +134,9 @@ def evaluation_edit(request, pk):
 
 @login_required
 @_professor_required
+@semester_write
 def evaluation_delete(request, pk):
-    evaluation = get_object_or_404(TAEvaluation, pk=pk)
+    evaluation = get_object_or_404(TAEvaluation.objects.filter(course__in=Course.objects.current()), pk=pk)
     if evaluation.reviewer != request.user:
         messages.error(request, "You can only delete your own evaluations.")
         return redirect("evaluations:list")

@@ -1,23 +1,170 @@
-# TA Buzz
+# TA Connect · Boston College
 
-TA Buzz is a TA-Professor matching made for Boston College to streamline to process of matching student TAs with Professors.
+TA Connect helps students apply for teaching assistant positions and helps professors review applications, make offers and evaluate TAs.
 
-## Installation
-```bash
-pip install -r requirements.txt
+## 2026 semester management
+
+A student who applied or worked last semester should start the next hiring cycle with a fresh application allowance. The system now uses one explicitly selected semester for the dashboards, course catalog, applications, offers, schedule export and TA evaluations. Closing a semester preserves its decisions and TA assignments for historical review.
+
+**After installation or upgrade, a superuser must select the current semester.** Until then the regular lists are empty. A date, a student's last assignment or the alphabetical order of term names never determines which semester opens.
+
+## Administrator workflow
+
+1. Sign in as a superuser and open **Manage semesters** at `/semesters/`. Review migrated terms before creating one. For a new term, enter a name such as **Fall 2026**. Dates are optional and informational.
+2. Create courses using the semester dropdown or upload a workbook under **Courses → Upload Courses**. Check **View records** to review upcoming courses.
+3. Choose **Activate** when ready. Only one semester can be current. Students and faculty see its name above the page content. Existing courses keep their semester when edited.
+4. At the end of hiring and teaching, confirm **Close semester**. This archives the current courses, applications and offers in one transaction. It preserves decision statuses, evaluations and roster links. Future semesters remain available. The confirmation screen shows the active record counts and saves a restore point when you confirm. Assigned professors receive an evaluation request, including for full courses. The link allows evaluation of their own assignments in that closed semester.
+5. Open **View records** for a read-only summary of courses, applications and offers. Activate the next semester separately. Old application detail, résumé and decision links are unavailable through the normal views.
+
+### Edit a semester
+
+Under **Manage semesters**, choose **Edit** beside a semester name. Update the name, optional dates or both and choose **Save changes**. This also works for archived semesters. The semester ID, status, restore point, course links, applications and offers are preserved. Names must be unique after trimming spaces and ignoring case. The end date cannot precede the start date.
+
+### Reuse an Excel workbook
+
+Keep the existing .xlsx layout and header row. Under **Destination semester**, choose one of two options.
+
+- **Use the Term column in the spreadsheet** is the default. Rows with blank terms are skipped. An unknown or archived term rolls back the import. After renaming a semester, use its new name in the workbook or select it from the dropdown.
+- **Select a current or available semester** to import every course into that one semester, even when the Term cells contain older names or are blank. This leaves the file and current semester unchanged. Archived destinations are unavailable. Imports into an upcoming semester open its read-only records page.
+
+Repeated uploads skip existing active sections matching semester, course code, section and class type, ignoring case and extra spaces. The first matching row wins. Existing schedules, instructors and TA assignments stay unchanged. The import reports additions, duplicates and excluded lectures.
+
+### Reopen an accidentally closed semester
+
+1. As a superuser, go to **Manage semesters → Reopen** next to the archived term. Check the closure date and record counts.
+2. Choose **Yes** to make it current. If another semester is current, it becomes available without being closed. Choose **No** to leave the reopened semester available and keep the current selection unchanged.
+3. Select **Reopen semester**. Check course availability, assignments and application counts. Reopening sends no notifications. It cannot recall evaluation requests already sent at closure.
+
+Each closure stores the IDs of active courses, applications and offers, plus the courses open to applications. Reopening restores those flags on the existing rows and consumes the restore point. A later closure captures a new one. Decisions, assignments and evaluations are preserved. If an expected record is missing, the entire restore rolls back.
+
+**No restore point** means the semester was archived before this feature was installed. The old data cannot distinguish previously inactive courses from those deactivated by closure. Review an earlier backup before attempting any manual recovery.
+
+## Domain model
+
+```mermaid
+classDiagram
+    class Semester {
+        UUID id
+        string name
+        date start_date
+        date end_date
+        bool is_current
+        bool is_active
+    }
+    class Course {
+        string course
+        string section
+        int num_tas
+        bool status
+        bool is_active
+    }
+    class Application {
+        datetime created_at
+        bool is_active
+        ApplicationStatus status
+        withdraw()
+        confirm()
+    }
+    class Offer {
+        datetime created_at
+        bool is_active
+        OfferStatus status
+        accept()
+        reject()
+    }
+    Semester "1" -- "0..1" SemesterClosure : restore point
+    Semester "1" -- "0..*" Course : semester
+    Course "1" -- "0..*" Application : course
+    Application "1" -- "0..*" Offer : application
+    Course "1" -- "0..*" Offer : course
+    CustomUser "0..1" -- "0..*" Course : professor
+    CustomUser "0..*" -- "0..*" Course : current_tas
+    CustomUser "1" -- "0..*" Application : student
+    CustomUser "1" -- "0..*" Offer : recipient
+    CustomUser "1" -- "0..*" Offer : sender
+    Course "1" -- "0..*" CourseQuestion : course
+    CourseQuestion "1" -- "0..*" ApplicationAnswer : question
+    Application "1" -- "0..*" ApplicationAnswer : application
+    CustomUser "1" -- "0..*" Notification : user
+    Course "1" -- "0..*" TAEvaluation : course
+    CustomUser "1" -- "0..*" TAEvaluation : reviewer
+    CustomUser "1" -- "0..*" TAEvaluation : ta
+    CustomUser "1" -- "0..1" StudentProfile : user
+    StudentProfile "0..*" -- "0..*" Skill : skills
+    CustomUser "1" -- "0..*" PastCourse : academic history
 ```
 
-## Commands
+| Field | Meaning |
+| --- | --- |
+| Semester.is_current | Selects the hiring cycle shown to users. The database allows at most one current semester. |
+| Semester.is_active | Available for preparation or current use. An archived semester cannot be current. |
+| Course.semester | Required foreign key. Deleting a referenced semester is protected. Course.term returns its display name. |
+| Course.is_active | Includes this course in the semester's active records. |
+| Course.status | Open for applications. A full course remains visible with status set to false. |
+| Application.is_active, Offer.is_active | Controls visibility independently of the decision. Both expose semester through their course. |
+
+Applications retain PENDING, ACCEPTED, REJECTED, CONFIRMED or WITHDRAWN. Offers retain PENDING, ACCEPTED or REJECTED. Rejected and withdrawn applications remain visible until archived and do not count toward the five-application limit. Each lecture counts separately. Non-lecture applications count once per course code. A student may accept one position per semester. Acceptance confirms the selected application, withdraws other pending or accepted applications and rejects competing pending offers in the current semester.
+
+### Developer notes
+
+Use the scoped querysets before applying role and ownership checks, including for direct URLs and POST requests.
+
+```python
+Course.objects.current()
+Application.objects.current().filter(student=request.user)
+Offer.objects.current().filter(recipient=request.user)
+request.user.course_working_for.current()
+```
+
+An offer must also reference an active application for the same course to appear. Use `course__semester` in ORM filters. The Python properties `application.semester` and `offer.semester` avoid storing duplicate semester IDs. Unscoped managers include history, so reserve them for explicit administrative or migration work.
+
+The semester controls and POST transaction wrapper live in `src/courses/semesters.py`. The main request handlers live in `src/main/views.py`. Semester writes lock semester rows in a consistent order on databases supporting row locks. SQLite does not provide PostgreSQL-style row locking. Notifications are queued for delivery after commit.
+
+## Install locally
+
+From the repository root, use a Python virtual environment and install the pinned dependencies.
 
 ```bash
-python manage.py runserver
-python manage.py makemigrations
+python -m pip install -r requirements.txt
+cd src
 python manage.py migrate
-python manage.py migrate --run-syncdb
 python manage.py createsuperuser
-python manage.py startapp <appname>
+python manage.py runserver
 ```
+
+Use the administrator workflow above to create and activate the first semester.
+
+## Production deployment
+
+**Live site: see [production operations and rollback](OPERATIONS.md).** Use project `bc-tasystem-2026-live` for current backups.
+
+Use [deployment setup](DEPLOYMENT.md) for a new installation only.
+
+## Upgrade an existing database
+
+1. Back up the database and uploaded files. Rehearse the upgrade on a restored copy with writes paused. Check for blank course terms and resolve them before migration. Review spelling variants such as “FA26” and “Fall 2026” manually.
+2. From `src/`, run `python manage.py showmigrations` and `python manage.py migrate --plan`. This branch builds on `dev`. Confirm the existing migrations include `applications/0006_applicationanswer`, `courses/0002_coursequestion` and `users/0009_add_bc_student_worker_to_studentprofile`. Do not combine with the earlier main-based semester branch.
+3. Run `python manage.py migrate`. For installations already using semester management, `courses/0005_semester_closure` adds the restore point table for future closures. The initial semester migrations add the semester and activity fields, leave historical submission timestamps unknown, normalize term case and whitespace for matching, link each course to a semester and remove the old text field. Semesters with no active courses are archived. Applications and offers on inactive courses become inactive. Other semesters remain available until reviewed. The data conversion is irreversible through Django. Restore the backup and matching code for rollback.
+4. Compare course, application, offer and assignment totals with the backup. Check **View records**, then activate only the intended semester. Verify the three dashboard roles before reopening access.
+
+## Verification
+
+Run from `src/` against a test environment.
+
+```bash
+python manage.py check
+python manage.py makemigrations --check --dry-run
+python manage.py test
+```
+
+Before production use, review deployment settings, rotate exposed credentials, configure private media access and disable debug mode.
 
 ## License
 
-None
+No license specified.
+
+## Release preparation
+
+See [Semester release and rollback](RELEASE.md) for backups, an offline migration rehearsal, change controls and rollback.
+
+For scheduled backups and isolated recovery tests, see [nightly operations](OPERATIONS.md#nightly-backups-and-post-launch-rehearsal).

@@ -1,10 +1,32 @@
 import logging
 from django.conf import settings
+from django.db import transaction
 from django.core.mail import EmailMultiAlternatives
 from django.template.loader import render_to_string
 from django.utils.html import strip_tags
 
 logger = logging.getLogger(__name__)
+
+
+def app_site_absolute_url(path: str) -> str:
+    """
+    Build an absolute URL for email links when no HttpRequest is available.
+
+    Prefer PUBLIC_SITE_URL in env (e.g. https://cscita.bc.edu) so links stay correct
+    when deploying; falls back to SITE_HOSTNAME + scheme from DEBUG.
+    """
+    if not path.startswith("/"):
+        path = "/" + path
+    public = getattr(settings, "PUBLIC_SITE_URL", "").strip().rstrip("/")
+    if public:
+        return f"{public}{path}"
+    host = getattr(settings, "SITE_HOSTNAME", "127.0.0.1:8000").strip()
+    for prefix in ("https://", "http://"):
+        if host.lower().startswith(prefix):
+            host = host[len(prefix) :]
+            break
+    scheme = "http" if getattr(settings, "DEBUG", True) else "https"
+    return f"{scheme}://{host}{path}"
 
 
 def send_notification_email(subject, recipients, message_lines):
@@ -30,7 +52,6 @@ def send_notification_email(subject, recipients, message_lines):
 
         msg = EmailMultiAlternatives(subject, text_content, from_email, recipients)
         msg.attach_alternative(html_content, "text/html")
-        msg.send()
-        logger.info(f"Notification email sent to {recipients}: {subject}")
+        transaction.on_commit(msg.send, robust=True)
     except Exception as e:
         logger.error(f"Failed to send email to {recipients}: {e}")

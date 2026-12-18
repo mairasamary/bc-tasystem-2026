@@ -29,14 +29,20 @@ class TAEvaluationForm(forms.ModelForm):
         }
 
     def __init__(self, *args, **kwargs):
+        archived_course = kwargs.pop("archived_course", None)
         self.professor = kwargs.pop("professor", None)
         self.readonly_ta_course = kwargs.pop("readonly_ta_course", False)
         super().__init__(*args, **kwargs)
         if self.professor:
+            courses_qs = self.professor.courses.current()
+            if self.instance.pk and not self.instance.course.semester.is_active:
+                archived_course = self.instance.course
+            if archived_course:
+                courses_qs = self.professor.courses.filter(semester=archived_course.semester,
+                                                           semester__is_active=False)
             tas_qs = CustomUser.objects.filter(
-                course_working_for__professor=self.professor
+                course_working_for__in=courses_qs
             ).distinct()
-            courses_qs = self.professor.courses.filter(is_active=True)
             self.fields["ta"].queryset = tas_qs
             self.fields["course"].queryset = courses_qs
             self.fields["ta"].empty_label = None
@@ -49,3 +55,9 @@ class TAEvaluationForm(forms.ModelForm):
                 c for c in self.fields[name].choices if c[0] != "" and c[0] is not None
             ]
 
+    def clean(self):
+        data = super().clean()
+        ta, course = data.get("ta"), data.get("course")
+        if ta and course and not course.current_tas.filter(pk=ta.pk).exists():
+            self.add_error("ta", "Choose a TA assigned to the selected course.")
+        return data

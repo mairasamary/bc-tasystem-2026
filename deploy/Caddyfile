@@ -1,0 +1,16 @@
+{$SITE_DOMAIN} {
+    tls {$LETSENCRYPT_EMAIL}
+
+    encode zstd gzip
+
+    handle /static/* {
+        root * /srv
+        file_server
+    }
+
+    handle /media/* {
+        respond 404
+    }
+
+    reverse_proxy web:8080
+}

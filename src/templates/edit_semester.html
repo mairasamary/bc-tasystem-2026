@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Edit {{ original_name }} · TA Connect{% endblock %}
+{% block content %}
+<div class="max-w-2xl mx-auto">
+    <a class="text-sm underline" href="{% url 'semesters' %}">Back to semesters</a>
+    <form method="post" class="card-pro rounded-lg p-6 my-5 space-y-5">
+        {% csrf_token %}
+        <h1 class="text-2xl font-semibold">Edit {{ original_name }}</h1>
+        <p class="text-gray-600 text-sm">Changes apply to every course in this semester. Dates do not change its status or the current semester.</p>
+        <div class="text-red-700">{{ form.non_field_errors }}</div>
+        {% for field in form %}
+        <div>
+            <label for="{{ field.id_for_label }}" class="block font-semibold mb-1">{{ field.label }}</label>
+            {{ field }}
+            <div class="text-red-700 text-sm">{{ field.errors }}</div>
+        </div>
+        {% endfor %}
+        <button class="px-4 py-2 rounded-lg bg-bc-maroon text-white">Save changes</button>
+        <a class="ml-4 underline" href="{% url 'semesters' %}">Cancel</a>
+    </form>
+</div>
+{% endblock %}

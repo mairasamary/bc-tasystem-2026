@@ -1,0 +1,13 @@
+services:
+  caddy:
+    environment:
+      TLS_CHAIN_FILE: ${TLS_CHAIN_FILE:?Set the certificate chain filename}
+      TLS_KEY_FILE: ${TLS_KEY_FILE:?Set the private key filename}
+    volumes:
+      - ./deploy/Caddyfile.campus:/etc/caddy/Caddyfile:ro
+      - type: bind
+        source: ${TLS_CERT_DIR:?Set the approved absolute certificate directory}
+        target: /etc/caddy/certs
+        read_only: true
+        bind:
+          create_host_path: false

@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}{% if closure %}Reopen{% else %}Close{% endif %} {{ semester }} · TA Connect{% endblock %}
+{% block content %}
+<div class="max-w-2xl mx-auto">
+  <a class="text-sm underline" href="{% url 'semesters' %}">Back to semesters</a>
+  <section class="card-pro rounded-lg p-6 my-5 space-y-5">
+    <h1 class="text-2xl font-semibold">{% if closure %}Reopen{% else %}Close{% endif %} {{ semester }}?</h1>
+    {% if closure %}
+    <p>Restore the records that were active when this semester closed on {{ closure.closed_at|date:"M j, Y" }}.</p>
+    {% else %}
+    <p>These records will leave current dashboards. You can reopen this semester later.</p>
+    {% endif %}
+    <dl class="grid grid-cols-3 text-center rounded-lg bg-gray-50 py-4 text-xs sm:text-sm">
+      <div><dt>Courses</dt><dd class="font-semibold text-2xl">{{ course_count }}</dd></div>
+      <div><dt>Applications</dt><dd class="font-semibold text-2xl">{{ application_count }}</dd></div>
+      <div><dt>Offers</dt><dd class="font-semibold text-2xl">{{ offer_count }}</dd></div>
+    </dl>
+    <p class="text-sm text-gray-600">Hiring decisions and TA assignments stay unchanged.
+    {% if closure %}Full courses stay closed to applications. No notifications will be sent.
+    {% else %}Professors with assigned TAs will receive evaluation requests. Reopening cannot recall those messages.{% endif %}</p>
+    {% if closure %}
+    <form method="post" class="space-y-5">{% csrf_token %}
+      <input type="hidden" name="closure" value="{{ closure.pk }}">
+      <input type="hidden" name="previous" value="{{ current_semester.pk|default:'' }}">
+      <fieldset class="space-y-3">
+        <legend class="font-semibold">Make {{ semester }} current?</legend>
+        <label class="block"><input type="radio" name="mode" value="current" required {% if not current_semester %}checked{% endif %}>
+          Yes, show it on dashboards{% if current_semester %}. {{ current_semester }} will remain available without being closed{% endif %}.</label>
+        <label class="block"><input type="radio" name="mode" value="available" {% if current_semester %}checked{% endif %}>
+          No, keep it available for later.</label>
+      </fieldset>
+      <button class="bg-bc-maroon text-white rounded-lg px-4 py-2">Reopen semester</button>
+    {% else %}
+    <form method="post" action="{% url 'close_semester' %}">{% csrf_token %}
+      <input type="hidden" name="semester" value="{{ semester.pk }}">
+      <button class="bg-red-700 text-white rounded-lg px-4 py-2">Confirm closure</button>
+    {% endif %}
+      <a class="ml-4 underline" href="{% url 'semesters' %}">Cancel</a>
+    </form>
+  </section>
+</div>
+{% endblock %}
