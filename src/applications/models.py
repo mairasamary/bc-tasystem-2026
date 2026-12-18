@@ -1,4 +1,5 @@
 from django.db import models
+from django.utils import timezone
 from users.models import CustomUser as User
 from courses.models import Course
 from enum import Enum
@@ -27,7 +28,22 @@ class ApplicationStatus(Enum):
     WITHDRAWN = 5
 
 
+class ApplicationQuerySet(models.QuerySet):
+    def current(self):
+        return self.filter(is_active=True, course__is_active=True,
+                           course__semester__is_active=True,
+                           course__semester__is_current=True)
+
+
 class Application(models.Model):
+    objects = ApplicationQuerySet.as_manager()
+    is_active = models.BooleanField(default=True, db_index=True)
+    created_at = models.DateTimeField(default=timezone.now, null=True, editable=False)
+
+    @property
+    def semester(self):
+        return self.course.semester
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
 
     student = models.ForeignKey(

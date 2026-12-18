@@ -1,5 +1,6 @@
 import logging
 from django.conf import settings
+from django.db import transaction
 from django.core.mail import EmailMultiAlternatives
 from django.template.loader import render_to_string
 from django.utils.html import strip_tags
@@ -30,7 +31,6 @@ def send_notification_email(subject, recipients, message_lines):
 
         msg = EmailMultiAlternatives(subject, text_content, from_email, recipients)
         msg.attach_alternative(html_content, "text/html")
-        msg.send()
-        logger.info(f"Notification email sent to {recipients}: {subject}")
+        transaction.on_commit(msg.send, robust=True)
     except Exception as e:
         logger.error(f"Failed to send email to {recipients}: {e}")

@@ -1,0 +1,156 @@
+from django.db import IntegrityError, transaction
+from django.test import TestCase
+from django.urls import reverse
+
+from applications.models import Application, ApplicationStatus
+from courses.models import Course, Semester
+from offers.models import Offer, OfferStatus
+from users.models import CustomUser
+
+
+class SemesterTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.student = CustomUser.objects.create_user('student@example.org')
+        cls.prof = CustomUser.objects.create_user('faculty@example.org', professor=True)
+        cls.admin = CustomUser.objects.create_superuser('admin@example.org')
+        cls.now = Semester.objects.create(name='Fall 2026', is_current=True)
+        cls.next = Semester.objects.create(name='Spring 2027')
+        cls.old = Semester.objects.create(name='Spring 2026', is_active=False)
+        cls.courses, cls.apps, cls.offers = [], [], []
+        for term, code in [(cls.now, 'LIVE101'), (cls.next, 'NEXT102'), (cls.old, 'OLD103')]:
+            c = Course.objects.create(semester=term, professor=cls.prof, course=code,
+                                      course_title=code, class_type='Lecture',
+                                      num_tas=1, room_size=30, max_enroll=30)
+            a = Application.objects.create(course=c, student=cls.student)
+            o = Offer.objects.create(course=c, application=a, recipient=cls.student, sender=cls.prof)
+            cls.courses.append(c)
+            cls.apps.append(a)
+            cls.offers.append(o)
+        cls.courses[-1].current_tas.add(cls.student)
+
+    def test_lists_and_dashboards(self):
+        for user in [self.student, self.prof, self.admin]:
+            self.client.force_login(user)
+            for page in ['applications', 'offers', 'dashboard', 'courses']:
+                with self.subTest(page=page, user=user.email):
+                    response = self.client.get(reverse(page))
+                    self.assertContains(response, self.now.name)
+                    self.assertNotContains(response, 'OLD103')
+                    self.assertNotContains(response, 'NEXT102')
+                    if page != 'dashboard':
+                        self.assertContains(response, 'LIVE101')
+
+    def test_inactive_and_full(self):
+        Course.objects.filter(pk=self.courses[0].pk).update(status=False)
+        self.assertEqual(Application.objects.current().count(), 1)
+        self.assertEqual(Offer.objects.current().count(), 1)
+        Offer.objects.current().update(is_active=False)
+        self.assertFalse(Offer.objects.current().exists())
+        Offer.objects.update(is_active=True)
+        Application.objects.current().update(is_active=False)
+        self.assertFalse(Offer.objects.current().exists())
+        self.assertEqual(self.student.application_count(), 0)
+
+    def test_stale_links(self):
+        self.client.force_login(self.student)
+        for page in ['application_detail', 'serve_application_resume', 'edit_application']:
+            self.assertEqual(self.client.get(reverse(page, args=[self.apps[-1].pk])).status_code, 404)
+        for page in ['accept_offer', 'decline_offer']:
+            self.assertEqual(self.client.post(reverse(page, args=[self.offers[-1].pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse('semesters')).status_code, 403)
+        self.assertEqual(self.client.get(reverse('semester_records', args=[self.old.pk])).status_code, 403)
+        self.assertEqual(self.client.post(reverse('close_semester')).status_code, 403)
+
+    def test_accept_preserves_history(self):
+        self.client.force_login(self.student)
+        self.apps[0].accept()
+        Offer.objects.filter(pk=self.offers[-1].pk).update(status=OfferStatus.ACCEPTED.value)
+        self.assertFalse(self.student.has_position())
+        self.client.post(reverse('accept_offer', args=[self.offers[0].pk]))
+        self.assertTrue(self.student.has_position())
+        self.assertEqual(self.student.course_working_for.count(), 2)
+        self.assertEqual(self.student.course_working_for.current().get(), self.courses[0])
+        self.apps[1].refresh_from_db()
+        self.assertEqual(self.apps[1].status, ApplicationStatus.PENDING.value)
+
+    def test_limits(self):
+        for _ in range(5):
+            Application.objects.create(course=self.courses[-1], student=self.student)
+        self.assertEqual(self.student.application_count(), 1)
+        for _ in range(4):
+            Application.objects.create(course=self.courses[0], student=self.student)
+        self.assertFalse(self.student.can_apply())
+        self.apps[0].withdraw()
+        self.assertTrue(self.student.can_apply())
+
+    def test_rollover(self):
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(reverse('semesters')), 'Close semester')
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Semester.objects.filter(pk=self.next.pk).update(is_current=True)
+        self.assertEqual(self.client.post(reverse('close_semester'), {'semester': self.now.pk}).status_code, 302)
+        for model in [Course, Application, Offer]:
+            self.assertFalse(model.objects.current().exists())
+            self.assertEqual(model.objects.filter(is_active=False).count(), 1)
+        self.assertContains(self.client.get(reverse('dashboard')), 'No current semester')
+        self.assertContains(self.client.get(reverse('semester_records', args=[self.now.pk])), 'LIVE101')
+        self.client.post(reverse('semesters'), {'action': 'activate', 'semester': self.next.pk})
+        self.assertEqual(Offer.objects.current().get(), self.offers[1])
+        self.assertEqual(self.client.post(reverse('close_semester'), {'semester': self.now.pk}).status_code, 400)
+        self.assertTrue(Semester.objects.get(pk=self.next.pk).is_current)
+
+    def test_create(self):
+        self.client.force_login(self.admin)
+        self.client.post(reverse('semesters'), {'name': ' Spring   2028 '})
+        self.assertContains(self.client.get(reverse('create_course')), 'Spring 2028')
+
+    def test_django_admin(self):
+        self.admin.is_staff = True
+        self.admin.save()
+        self.client.force_login(self.admin)
+        for model in [Course, Application, Offer]:
+            opts = model._meta
+            response = self.client.get(reverse(f'admin:{opts.app_label}_{opts.model_name}_changelist'))
+            self.assertEqual(response.context['cl'].result_count, 1)
+
+    def test_upload_rollback(self):
+        from io import BytesIO
+        from openpyxl import Workbook
+        self.client.force_login(self.admin)
+        book = Workbook()
+        for term in ['Fall 2026', 'Unknown']:
+            book.active.append([term, 'Lecture', 'TEST', '01', 'Sample', 'Lee, Pat', '101', 'MW', 20, 25])
+        upload = BytesIO()
+        book.save(upload)
+        upload.seek(0)
+        upload.name = 'classes.xlsx'
+        response = self.client.post(reverse('upload_courses'), {'excel_file': upload})
+        self.assertRedirects(response, reverse('upload_courses'))
+        self.assertFalse(Course.objects.filter(course='TEST').exists())
+
+    def test_inactive_course_and_mismatched_offer(self):
+        Offer.objects.filter(pk=self.offers[0].pk).update(application=self.apps[1])
+        self.assertFalse(Offer.objects.current().exists())
+        Course.objects.current().update(is_active=False)
+        self.assertFalse(Application.objects.current().exists())
+        self.assertFalse(Course.objects.current().exists())
+
+    def test_non_lecture_sections_and_decisions(self):
+        for section in ['A', 'B']:
+            course = Course.objects.create(semester=self.now, course='LAB', class_type='Lab',
+                                           section=section, num_tas=1, max_enroll=10, room_size=10)
+            Application.objects.create(course=course, student=self.student)
+        self.assertEqual(self.student.application_count(), 2)
+        self.apps[0].reject()
+        self.assertEqual(self.student.application_count(), 1)
+        self.assertEqual(self.student.applications.current().count(), 3)
+
+    def test_evaluation_choices(self):
+        from evaluations.forms import TAEvaluationForm
+        form = TAEvaluationForm(professor=self.prof)
+        self.assertFalse(form.fields['ta'].queryset.exists())
+        self.assertEqual(form.fields['course'].queryset.get(), self.courses[0])
+        self.courses[0].current_tas.add(self.student)
+        form = TAEvaluationForm(professor=self.prof)
+        self.assertEqual(form.fields['ta'].queryset.get(), self.student)

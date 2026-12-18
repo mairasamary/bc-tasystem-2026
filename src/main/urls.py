@@ -1,5 +1,6 @@
 from django.urls import path, include
 from . import views
+from courses import semesters
 from users.views import StudentProfileView
 
 urlpatterns = [
@@ -14,7 +15,9 @@ urlpatterns = [
     path("courses/<uuid:course_id>/remove-ta/<uuid:user_id>/", views.remove_ta_v2, name="remove_ta"),
     path("courses/upload/", views.upload_courses_v2, name="upload_courses"),
     path("courses/export/", views.export_schedule, name="export_schedule"),
-    path("courses/close/", views.close_semester_v2, name="close_semester"),
+    path("semesters/", semesters.manage, name="semesters"),
+    path("semesters/<uuid:pk>/", semesters.records, name="semester_records"),
+    path("courses/close/", semesters.close, name="close_semester"),
     path("apply/<uuid:course_id>/", views.apply_to_course_v2, name="apply_to_course"),
     path("make-offer/<uuid:application_id>/", views.make_offer_v2, name="make_offer"),
     path("reject-application/<uuid:application_id>/", views.reject_application_v2, name="reject_application"),

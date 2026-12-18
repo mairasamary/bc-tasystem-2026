@@ -34,9 +34,9 @@ class TAEvaluationForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         if self.professor:
             tas_qs = CustomUser.objects.filter(
-                course_working_for__professor=self.professor
+                course_working_for__in=self.professor.courses.current()
             ).distinct()
-            courses_qs = self.professor.courses.filter(is_active=True)
+            courses_qs = self.professor.courses.current()
             self.fields["ta"].queryset = tas_qs
             self.fields["course"].queryset = courses_qs
             self.fields["ta"].empty_label = None

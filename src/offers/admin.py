@@ -1,5 +1,9 @@
 from django.contrib import admin
+
+from courses.admin import CurrentAdmin
 from .models import Offer
 
-# Register your models here.
-admin.site.register(Offer)
+
+@admin.register(Offer)
+class OfferAdmin(CurrentAdmin):
+    list_display = ['course', 'semester', 'recipient', 'status']

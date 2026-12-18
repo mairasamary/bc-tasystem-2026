@@ -9,7 +9,23 @@ class OfferStatus(Enum):
     REJECTED = 3
 
 
+class OfferQuerySet(models.QuerySet):
+    def current(self):
+        return self.filter(is_active=True, course__is_active=True,
+                           course__semester__is_active=True,
+                           course__semester__is_current=True,
+                           application__is_active=True, application__course=models.F('course'))
+
+
 class Offer(models.Model):
+    objects = OfferQuerySet.as_manager()
+    is_active = models.BooleanField(default=True, db_index=True)
+
+
+    @property
+    def semester(self):
+        return self.course.semester
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
 
     application = models.ForeignKey(
@@ -39,8 +55,6 @@ class Offer(models.Model):
         if self.course.current_tas.count() >= self.course.num_tas:
             self.course.status = False
         self.course.save()
-        self.recipient.course_working_for.set([self.course])
-        self.recipient.save()
         self.save()
 
     def reject(self):
