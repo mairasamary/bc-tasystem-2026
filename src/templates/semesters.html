@@ -3,19 +3,24 @@
 {% block content %}
 <h1 class="text-2xl font-bold mb-2">Semester management</h1>
 <p class="text-gray-600 mb-6">Only the current semester appears on dashboards. Dates are optional and do not switch semesters automatically.</p>
-<div class="card-pro rounded-lg p-6 mb-6 overflow-x-auto">
-<table class="w-full text-left text-sm">
-<thead><tr><th>Semester</th><th>Dates</th><th>Status</th><th>Records</th><th>Action</th></tr></thead>
-<tbody>
+<div class="card-pro rounded-lg px-5 mb-6 overflow-x-auto">
+<table class="w-full text-left text-sm block lg:table">
+<thead class="hidden lg:table-header-group h-12 text-gray-500"><tr><th>Semester</th><th>Dates</th><th>Status</th><th>Records</th><th>Action</th></tr></thead>
+<tbody class="block lg:table-row-group">
 {% for s in semesters %}
-<tr class="border-t"><td class="py-4 font-semibold">{{ s.name }}</td>
-<td>{{ s.start_date|default:"—" }} – {{ s.end_date|default:"—" }}</td>
-<td>{% if s.is_current %}Current{% elif s.is_active %}Available{% else %}Archived{% endif %}</td>
-<td><a class="underline" href="{% url 'semester_records' s.pk %}">View records</a></td>
-<td>{% if s.is_current %}
+<tr class="grid grid-cols-2 items-center gap-y-2 py-5 border-gray-200 border-t first:border-t-0 lg:first:border-t lg:table-row">
+<td class="font-semibold text-base lg:text-sm lg:py-5">{{ s.name }}</td>
+<td class="col-span-2 row-start-2 text-gray-600">{{ s.start_date|default:"—" }} – {{ s.end_date|default:"—" }}</td>
+<td class="row-start-1 col-start-2 text-right lg:text-left">
+    <span class="rounded-full px-2.5 py-1 text-xs font-semibold {% if s.is_current %}bg-emerald-50 text-emerald-800{% elif s.is_active %}bg-blue-50 text-blue-800{% else %}bg-gray-100 text-gray-600{% endif %}">
+        {% if s.is_current %}Current{% elif s.is_active %}Available{% else %}Archived{% endif %}
+    </span>
+</td>
+<td><a class="inline-block py-2 underline text-bc-navy" href="{% url 'semester_records' s.pk %}">View records</a></td>
+<td class="text-right">{% if s.is_current %}
 <form method="post" action="{% url 'close_semester' %}" onsubmit="return confirm('Archive this semester’s courses, applications and offers? Assigned professors will receive evaluation requests. This cannot be undone here.')">
 {% csrf_token %}<input type="hidden" name="semester" value="{{ s.pk }}">
-<button class="text-red-700 font-semibold">Close semester</button></form>
+<button class="py-2 text-red-700 font-semibold">Close semester</button></form>
 {% elif s.is_active and not current_semester %}
 <form method="post">{% csrf_token %}<input type="hidden" name="semester" value="{{ s.pk }}">
 <button name="action" value="activate" class="font-semibold text-bc-maroon">Activate</button></form>

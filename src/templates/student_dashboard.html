@@ -68,11 +68,12 @@
 <div class="card-pro rounded-xl overflow-hidden border border-gray-200/80 shadow-sm">
     <div class="px-5 py-4 border-b border-gray-200 flex justify-between items-center bg-white">
         <h2 class="text-sm font-bold text-gray-900">My Applications</h2>
-        {% if applications_active_this_term >= 5 or has_accepted_offer_this_term %}
-        <span class="text-xs text-gray-400">Browse Courses</span>
-        {% else %}
-        <a href="{% url 'courses' %}" class="text-xs font-medium text-bc-maroon hover:underline">View all</a>
-        {% endif %}
+        <div class="flex flex-wrap justify-end gap-3 text-xs font-medium text-bc-maroon">
+            {% if applications_active_this_term < 5 and not has_accepted_offer_this_term %}
+            <a href="{% url 'courses' %}" class="hover:underline">Browse courses</a>
+            {% endif %}
+            <a href="{% url 'applications' %}" class="hover:underline">View all</a>
+        </div>
     </div>
     <div class="overflow-x-auto">
         <table class="w-full text-sm text-left">
