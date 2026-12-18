@@ -136,7 +136,9 @@ Use the administrator workflow above to create and activate the first semester.
 
 ## Production deployment
 
-Use the Docker production stack and follow `DEPLOYMENT.md` for server setup, HTTPS, and operations.
+**Live site: see [production operations and rollback](OPERATIONS.md).** Use project `bc-tasystem-2026-live` for current backups.
+
+Use [deployment setup](DEPLOYMENT.md) for a new installation only.
 
 ## Upgrade an existing database
 

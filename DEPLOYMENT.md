@@ -1,6 +1,8 @@
 # Production Deployment Guide (CS Server)
 
-**Existing site? Start with [RELEASE.md](RELEASE.md).** The following setup is for an empty, new installation.
+**Live site: see [production operations and rollback](OPERATIONS.md).** Use project `bc-tasystem-2026-live` for current backups.
+
+The following setup is for an empty, new installation.
 
 This project should be deployed with Docker Compose in production.  
 The stack in this repo is:
@@ -226,11 +228,11 @@ Notes for Option C:
 
 ## 6) Existing installation upgrades and rollback
 
-Follow [Semester release and rollback](RELEASE.md). The fresh installation commands above are not an upgrade procedure. Never run migrations on the 2024 database in place.
+Follow [production operations and rollback](OPERATIONS.md). The fresh installation commands above are not an upgrade procedure. Never run migrations on the 2024 database in place.
 
 ## 7) Backup
 
-Run `bash scripts/backup.sh` on the Docker host. See [backup verification and restore](RELEASE.md) for the volume format and rehearsal steps.
+Run `TA_PROJECT=bc-tasystem-2026-live bash scripts/backup.sh` on the Docker host. See [backup verification and recovery](OPERATIONS.md).
 
 ## 8) Quick troubleshooting
 

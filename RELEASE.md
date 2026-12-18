@@ -1,6 +1,8 @@
 # TA Connect · Semester release and rollback
 
-**Preparation only. No go-live has been authorized.** Sections 1–3 are non-disruptive. Section 4 and later require an approved window and a named operator. Keep this guide outside the public web root. Never paste passwords, OAuth credentials, archive contents or student records into chat or logs.
+**Live site: see [production operations and rollback](OPERATIONS.md).** Use project `bc-tasystem-2026-live` for current backups.
+
+The following is the historical pre-cutover rehearsal for 2024 data only. Keep this guide outside the public web root. Never paste passwords, OAuth credentials, archive contents or student records into chat or logs.
 
 ## 1. Release gates
 
@@ -49,72 +51,4 @@ bash scripts/rehearse.sh "${BACKUP:?set BACKUP first}" "Spring 2027"
 
 This restores to a disposable PostgreSQL 15.15 instance with networking disabled. It checks the migration plan, static collection, counts, file references and role-based requests. Activation is transactionally rolled back. Stop on any error. Review all deployment warnings. Confirm target counts against the latest source data, since semester activity can change.
 
-## 4. Prepare a parallel installation during an approved change
-
-Do not run this section on the old checkout. Use Bash on the server. Confirm the real container names and new project volumes first. The paths below assume the verified 2024 Compose names and a separate ~/bc-tasystem-2026 checkout.
-
-```bash
-set -euo pipefail
-cd ~/bc-tasystem-2026
-candidate() { docker compose -p bc-tasystem-2026 -f docker-compose.prod.yml -f docker-compose.campus.yml "$@"; }
-candidate config -q
-candidate build web
-candidate up -d db
-candidate exec -T db sh -ec 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
-```
-
-Wait for readiness before continuing. Do not start the new web or proxy yet. The default web command automatically migrates on startup.
-
-### Final write freeze and restore
-
-Restrict incoming traffic first. Stop old web and proxy containers only after approval. Leave the old database running and untouched. Record exact image IDs and the old release. Confirm there are no other writers.
-
-```bash
-docker stop bc-tasystem-2024-caddy-1 bc-tasystem-2024-web-1
-bash scripts/backup.sh
-```
-
-Set FINAL to the newly printed **server** directory, not the live rehearsal backup. The backup script can copy media from the stopped web container. Verify the final archive and secure a second copy before proceeding.
-
-```bash
-(cd "${FINAL:?set FINAL first}" && sha256sum -c SHA256SUMS)
-candidate exec -T db sh -ec 'psql -XAt -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname = \$\$public\$\$"'
-```
-
-Proceed only if the table count is zero and the target media volume is empty. These commands use only the new Compose project. The media restore runs as the Django user. Confirm the new media archive contains one leading ./ component on every file and no unsafe paths. The command strips that component to preserve the mount permissions. Stop if the layout differs.
-
-```bash
-candidate exec -T db sh -ec 'pg_restore -1 --no-owner --no-privileges -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "$FINAL/database.dump"
-candidate run --rm --no-deps -T web sh -ec 'test -z "$(ls -A /app/src/media)" && tar --strip-components=1 --no-same-owner -xzf - -C /app/src/media' < "$FINAL/media.tar.gz"
-candidate run --rm --no-deps web python manage.py migrate --plan
-```
-
-Expect applications 0007, offers 0002, courses 0003, 0004 and 0005 on the original dev baseline. Stop on unexpected history or any failure. Never fake migrations or drop the old database. After reviewing the plan, run the following.
-
-```bash
-candidate run --rm --no-deps web python manage.py migrate --noinput
-candidate run --rm --no-deps web python manage.py check --deploy
-candidate up -d web
-candidate run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile
-candidate up -d caddy
-candidate ps
-```
-
-Keep public access restricted during verification. Confirm server-specific TLS and DNS, admin sign-in and the intended current semester. In Manage semesters, inspect migrated records and explicitly activate the agreed term. Compare user, course, application, offer and assignment counts with the final manifest. Verify inactive sections are hidden, past records remain visible to admins, and direct public media access fails. Test authenticated files, application and offer lists, and all roles. Do not close a real semester as a test.
-
-When the owner approves reopening, enable normal email delivery in the new environment and recreate only the new web service with `candidate up -d --force-recreate web`. Verify the health check and approved notification flow. Remove the access restriction and monitor errors, login and new submissions. Never run the two web installations as simultaneous writers.
-
-## 5. Rollback
-
-**Before reopening to users**, keep the maintenance restriction in place. Stop only the new containers that were started. If failure occurred before proxy startup, omit any services that do not exist.
-
-```bash
-candidate stop caddy web
-docker start bc-tasystem-2024-web-1
-docker start bc-tasystem-2024-caddy-1
-docker ps --filter name=bc-tasystem-2024
-```
-
-Verify the old database, original counts, HTTPS, sign-in, media and dashboards before removing maintenance mode. Preserve the failed candidate for diagnosis. Do not use down -v or reverse the term conversion. If old storage has failed, restore the final dump and media to fresh isolated storage with the old application version and its original schema.
-
-**After accepting any new writes**, first freeze traffic again, capture a new backup with TA_PROJECT=bc-tasystem-2026 and preserve both systems. Reconcile new applications, files, decisions and assignments with the owner before reverting or repairing forward. Simply switching to the old database would lose new submissions.
+For post-launch recovery use [the live rollback procedure](OPERATIONS.md).
