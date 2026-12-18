@@ -13,8 +13,18 @@ A student who applied or worked last semester should start the next hiring cycle
 1. Sign in as a superuser and open **Manage semesters** at `/semesters/`. Review migrated terms before creating one. For a new term, enter a name such as **Fall 2026**. Dates are optional and informational.
 2. Create courses using the semester dropdown or upload a workbook. Each imported course's **Term** must match a current or available semester. Matching ignores case and repeated spaces. An unknown or archived term rolls back the import. Repeated uploads skip active courses matching semester, course code, section and class type, ignoring case and extra spaces. The first matching row wins. Existing schedules, instructors and TA assignments stay unchanged. The import reports additions, duplicates and excluded lectures. Check **View records** to review upcoming courses.
 3. Choose **Activate** when ready. Only one semester can be current. Students and faculty see its name above the page content. Existing courses keep their semester when edited.
-4. At the end of hiring and teaching, confirm **Close semester**. This archives the current courses, applications and offers in one transaction. It preserves decision statuses, evaluations and roster links. Future semesters remain available. Closure has no undo button. Assigned professors receive an evaluation request, including for full courses. The link allows evaluation of their own assignments in that closed semester.
+4. At the end of hiring and teaching, confirm **Close semester**. This archives the current courses, applications and offers in one transaction. It preserves decision statuses, evaluations and roster links. Future semesters remain available. The confirmation screen shows the active record counts and saves a restore point when you confirm. Assigned professors receive an evaluation request, including for full courses. The link allows evaluation of their own assignments in that closed semester.
 5. Open **View records** for a read-only summary of courses, applications and offers. Activate the next semester separately. Old application detail, résumé and decision links are unavailable through the normal views.
+
+### Reopen an accidentally closed semester
+
+1. As a superuser, go to **Manage semesters → Reopen** next to the archived term. Check the closure date and record counts.
+2. Choose **Yes** to make it current. If another semester is current, it becomes available without being closed. Choose **No** to leave the reopened semester available and keep the current selection unchanged.
+3. Select **Reopen semester**. Check course availability, assignments and application counts. Reopening sends no notifications. It cannot recall evaluation requests already sent at closure.
+
+Each closure stores the IDs of active courses, applications and offers, plus the courses open to applications. Reopening restores those flags on the existing rows and consumes the restore point. A later closure captures a new one. Decisions, assignments and evaluations are preserved. If an expected record is missing, the entire restore rolls back.
+
+**No restore point** means the semester was archived before this feature was installed. The old data cannot distinguish previously inactive courses from those deactivated by closure. Review an earlier backup before attempting any manual recovery.
 
 ## Domain model
 
@@ -49,6 +59,7 @@ classDiagram
         accept()
         reject()
     }
+    Semester "1" -- "0..1" SemesterClosure : restore point
     Semester "1" -- "0..*" Course : semester
     Course "1" -- "0..*" Application : course
     Application "1" -- "0..*" Offer : application
@@ -94,7 +105,7 @@ request.user.course_working_for.current()
 
 An offer must also reference an active application for the same course to appear. Use `course__semester` in ORM filters. The Python properties `application.semester` and `offer.semester` avoid storing duplicate semester IDs. Unscoped managers include history, so reserve them for explicit administrative or migration work.
 
-The semester controls and POST transaction wrapper live in `src/courses/semesters.py`. The main request handlers live in `src/main/views.py`. Semester writes lock active semester rows in a consistent order on databases supporting row locks. SQLite does not provide PostgreSQL-style row locking. Notifications are queued for delivery after commit.
+The semester controls and POST transaction wrapper live in `src/courses/semesters.py`. The main request handlers live in `src/main/views.py`. Semester writes lock semester rows in a consistent order on databases supporting row locks. SQLite does not provide PostgreSQL-style row locking. Notifications are queued for delivery after commit.
 
 ## Install locally
 
@@ -118,7 +129,7 @@ Use the Docker production stack and follow `DEPLOYMENT.md` for server setup, HTT
 
 1. Back up the database and uploaded files. Rehearse the upgrade on a restored copy with writes paused. Check for blank course terms and resolve them before migration. Review spelling variants such as “FA26” and “Fall 2026” manually.
 2. From `src/`, run `python manage.py showmigrations` and `python manage.py migrate --plan`. This branch builds on `dev`. Confirm the existing migrations include `applications/0006_applicationanswer`, `courses/0002_coursequestion` and `users/0009_add_bc_student_worker_to_studentprofile`. Do not combine with the earlier main-based semester branch.
-3. Run `python manage.py migrate`. The migrations add the semester and activity fields, leave historical submission timestamps unknown, normalize term case and whitespace for matching, link each course to a semester and remove the old text field. Semesters with no active courses are archived. Applications and offers on inactive courses become inactive. Other semesters remain available until reviewed. The data conversion is irreversible through Django. Restore the backup and matching code for rollback.
+3. Run `python manage.py migrate`. For installations already using semester management, `courses/0005_semester_closure` adds the restore point table for future closures. The initial semester migrations add the semester and activity fields, leave historical submission timestamps unknown, normalize term case and whitespace for matching, link each course to a semester and remove the old text field. Semesters with no active courses are archived. Applications and offers on inactive courses become inactive. Other semesters remain available until reviewed. The data conversion is irreversible through Django. Restore the backup and matching code for rollback.
 4. Compare course, application, offer and assignment totals with the backup. Check **View records**, then activate only the intended semester. Verify the three dashboard roles before reopening access.
 
 ## Verification

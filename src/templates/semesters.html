@@ -18,9 +18,11 @@
 </td>
 <td><a class="inline-block py-2 underline text-bc-navy" href="{% url 'semester_records' s.pk %}">View records</a></td>
 <td class="text-right">{% if s.is_current %}
-<form method="post" action="{% url 'close_semester' %}" onsubmit="return confirm('Archive this semester’s courses, applications and offers? Assigned professors will receive evaluation requests. This cannot be undone here.')">
-{% csrf_token %}<input type="hidden" name="semester" value="{{ s.pk }}">
-<button class="py-2 text-red-700 font-semibold">Close semester</button></form>
+<a class="inline-block py-2 text-red-700 font-semibold" href="{% url 'review_close' s.pk %}">Close semester</a>
+{% elif s.closure %}
+<a class="inline-block py-2 font-semibold text-bc-maroon underline" href="{% url 'reopen_semester' s.pk %}">Reopen</a>
+{% elif not s.is_active %}
+<span class="text-xs text-gray-500">No restore point</span>
 {% elif s.is_active and not current_semester %}
 <form method="post">{% csrf_token %}<input type="hidden" name="semester" value="{{ s.pk }}">
 <button name="action" value="activate" class="font-semibold text-bc-maroon">Activate</button></form>

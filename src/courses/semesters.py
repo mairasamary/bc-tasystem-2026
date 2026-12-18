@@ -12,7 +12,7 @@ from django.views.decorators.http import require_GET, require_POST
 from applications.models import Application
 from offers.models import Offer
 from .forms import TAILWIND_INPUT
-from .models import Course, Semester
+from .models import Course, Semester, SemesterClosure
 
 
 def semester_context(request):
@@ -28,7 +28,7 @@ def semester_write(view):
         if request.method != 'POST':
             return view(request, *args, **kwargs)
         with transaction.atomic():
-            list(Semester.objects.select_for_update().filter(is_active=True).order_by('pk'))
+            list(Semester.objects.select_for_update().order_by('pk').values_list('pk', flat=True))
             return view(request, *args, **kwargs)
     return wrapped
 
@@ -76,7 +76,7 @@ def manage(request):
             form.save()
             messages.success(request, 'Semester created. Activate it when ready.')
             return redirect('semesters')
-    return render(request, 'semesters.html', {'form': form, 'semesters': Semester.objects.all()})
+    return render(request, 'semesters.html', {'form': form, 'semesters': Semester.objects.select_related('closure')})
 
 
 @login_required
@@ -88,6 +88,17 @@ def close(request):
     semester = Semester.objects.filter(is_current=True).first()
     if not semester or str(semester.pk) != request.POST.get('semester'):
         return HttpResponseBadRequest('The current semester changed. Refresh and try again.')
+    def ids(queryset):
+        return [str(pk) for pk in queryset.values_list('pk', flat=True)]
+
+    # Capture the actual flags, including courses already full at closing time.
+    SemesterClosure.objects.create(
+        semester=semester,
+        active_courses=ids(semester.courses.filter(is_active=True)),
+        open_courses=ids(semester.courses.filter(status=True)),
+        active_applications=ids(Application.objects.filter(course__semester=semester, is_active=True)),
+        active_offers=ids(Offer.objects.filter(course__semester=semester, is_active=True)),
+    )
     request_evaluations(semester.courses.filter(is_active=True).select_related(
         "professor").prefetch_related("current_tas"))
     Offer.objects.filter(course__semester=semester).update(is_active=False)
@@ -96,6 +107,66 @@ def close(request):
     semester.is_current = semester.is_active = False
     semester.save(update_fields=['is_current', 'is_active'])
     messages.success(request, f'{semester} archived.')
+    return redirect('semesters')
+
+
+@login_required
+@require_GET
+def review_close(request, pk):
+    if not request.user.is_superuser:
+        raise PermissionDenied
+    semester = get_object_or_404(Semester, pk=pk, is_current=True)
+    return render(request, 'semester_confirmation.html', {
+        'semester': semester,
+        'course_count': semester.courses.filter(is_active=True).count(),
+        'application_count': Application.objects.filter(course__semester=semester, is_active=True).count(),
+        'offer_count': Offer.objects.filter(course__semester=semester, is_active=True).count(),
+    })
+
+
+@login_required
+@semester_write
+def reopen(request, pk):
+    if not request.user.is_superuser:
+        raise PermissionDenied
+    semester = get_object_or_404(Semester, pk=pk, is_active=False)
+    closure = get_object_or_404(SemesterClosure, semester=semester)
+    if request.method == 'GET':
+        return render(request, 'semester_confirmation.html', {
+            'semester': semester, 'closure': closure,
+            'course_count': len(closure.active_courses),
+            'application_count': len(closure.active_applications),
+            'offer_count': len(closure.active_offers),
+        })
+    choice = request.POST.get('mode')
+    if (request.method != 'POST' or choice not in ('available', 'current')
+            or request.POST.get('closure') != str(closure.pk)):
+        return HttpResponseBadRequest('Refresh the semester list and confirm this closure again.')
+
+    current = Semester.objects.filter(is_current=True).first()
+    if choice == 'current' and request.POST.get('previous') != (str(current.pk) if current else ''):
+        return HttpResponseBadRequest('The current semester changed. Refresh and confirm again.')
+
+    # Never recreate deleted records or apply flags to another semester.
+    groups = [
+        (semester.courses.all(), closure.active_courses, 'is_active'),
+        (semester.courses.all(), closure.open_courses, 'status'),
+        (Application.objects.filter(course__semester=semester), closure.active_applications, 'is_active'),
+        (Offer.objects.filter(course__semester=semester), closure.active_offers, 'is_active'),
+    ]
+    for queryset, keys, field in groups:
+        if queryset.filter(pk__in=keys).update(**{field: True}) != len(keys):
+            transaction.set_rollback(True)
+            return HttpResponseBadRequest('Archived records changed. Reopening cancelled.')
+    semester.is_active = True
+    semester.is_current = choice == 'current'
+    if semester.is_current and current:
+        current.is_current = False
+        current.save(update_fields=['is_current'])
+    semester.save(update_fields=['is_active', 'is_current'])
+    closure.delete()
+    state = 'current' if semester.is_current else 'available'
+    messages.success(request, f'{semester} reopened and marked {state}. No notifications sent.')
     return redirect('semesters')
 
 

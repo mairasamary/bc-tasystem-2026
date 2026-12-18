@@ -217,3 +217,92 @@ class SemesterTests(TestCase):
         self.assertContains(upload(), 'Courses added: 0. Duplicates skipped: 5.')
         self.assertEqual(set(catalog.values_list('pk', flat=True)), ids)
         self.assertEqual(catalog.filter(room_name='Edited', status=False).count(), 4)
+
+    def close_current(self):
+        from courses.models import SemesterClosure
+        self.client.force_login(self.admin)
+        response = self.client.post(reverse('close_semester'), {'semester': self.now.pk})
+        self.assertRedirects(response, reverse('semesters'))
+        return SemesterClosure.objects.get(semester=self.now)
+
+    def test_reopen_preserves_decisions_assignment_capacity_and_inactive_rows(self):
+        from main.models import Notification
+        from unittest.mock import patch
+        c, a, o = self.courses[0], self.apps[0], self.offers[0]
+        c.current_tas.add(self.student)
+        c.status = False
+        c.save()
+        a.confirm()
+        o.status = OfferStatus.ACCEPTED.value
+        o.save()
+        unused = Course.objects.create(semester=self.now, course='HIDDEN', is_active=False,
+                                       num_tas=1, max_enroll=1, room_size=1, status=False)
+        hidden = Application.objects.create(course=c, student=self.student, is_active=False)
+        other = Offer.objects.create(course=c, application=a, sender=self.prof,
+                                     recipient=self.student, is_active=False)
+        self.client.force_login(self.admin)
+        summary = self.client.get(reverse('review_close', args=[self.now.pk]))
+        for key in ['course_count', 'application_count', 'offer_count']:
+            self.assertEqual(summary.context[key], 1)
+        snapshot = self.close_current()
+        count = Notification.objects.count()
+        url = reverse('reopen_semester', args=[self.now.pk])
+        self.assertContains(self.client.get(url), 'Reopen semester')
+        with patch('main.utils.send_notification_email') as send:
+            result = self.client.post(url, {'mode': 'current', 'closure': snapshot.pk, 'previous': ''})
+            self.assertRedirects(result, reverse('semesters'))
+            send.assert_not_called()
+        self.assertEqual(Notification.objects.count(), count)
+        for row in [c, a, o, hidden, other, unused]:
+            row.refresh_from_db()
+        self.assertTrue(c.is_active and a.is_active and o.is_active)
+        self.assertFalse(c.status or hidden.is_active or other.is_active or unused.is_active)
+        self.assertEqual(a.status, ApplicationStatus.CONFIRMED.value)
+        self.assertEqual(o.status, OfferStatus.ACCEPTED.value)
+        self.assertEqual(c.current_tas.get(), self.student)
+        self.assertEqual(Course.objects.current().get(), c)
+        self.assertEqual(self.client.post(url, {'mode': 'available', 'closure': snapshot.pk}).status_code, 404)
+
+    def test_reopen_as_available(self):
+        snapshot = self.close_current()
+        self.client.post(reverse('semesters'), {'action': 'activate', 'semester': self.next.pk})
+        response = self.client.post(reverse('reopen_semester', args=[self.now.pk]),
+                                    {'mode': 'available', 'closure': snapshot.pk})
+        self.assertRedirects(response, reverse('semesters'))
+        self.assertEqual(Course.objects.current().get(), self.courses[1])
+        self.assertTrue(Course.objects.get(pk=self.courses[0].pk).status)
+        self.assertTrue(Semester.objects.get(pk=self.now.pk).is_active)
+
+    def test_reopen_switch_and_stale_form(self):
+        snapshot = self.close_current()
+        url = reverse('reopen_semester', args=[self.now.pk])
+        self.client.post(reverse('semesters'), {'action': 'activate', 'semester': self.next.pk})
+        data = {'closure': snapshot.pk, 'mode': 'current', 'previous': ''}
+        self.assertEqual(self.client.post(url, data).status_code, 400)
+        data['previous'] = self.next.pk
+        self.assertRedirects(self.client.post(url, data), reverse('semesters'))
+        self.assertEqual(Course.objects.current().get(), self.courses[0])
+        self.assertTrue(Semester.objects.get(pk=self.next.pk).is_active)
+        self.assertTrue(Offer.objects.get(pk=self.offers[1].pk).is_active)
+        self.close_current()
+        data['previous'] = ''
+        self.assertEqual(self.client.post(url, data).status_code, 400)
+
+    def test_reopen_missing_record_rolls_back(self):
+        snapshot = self.close_current()
+        self.offers[0].delete()
+        response = self.client.post(reverse('reopen_semester', args=[self.now.pk]),
+                                    {'mode': 'available', 'closure': snapshot.pk})
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(Course.objects.get(pk=self.courses[0].pk).is_active)
+        self.assertFalse(Application.objects.get(pk=self.apps[0].pk).is_active)
+
+    def test_reopen_permissions_and_old_archives(self):
+        snapshot = self.close_current()
+        self.assertContains(self.client.get(reverse('semesters')), 'No restore point')
+        self.assertEqual(self.client.get(reverse('reopen_semester', args=[self.old.pk])).status_code, 404)
+        url = reverse('reopen_semester', args=[self.now.pk])
+        for user in [self.student, self.prof]:
+            self.client.force_login(user)
+            self.assertEqual(self.client.get(url).status_code, 403)
+            self.assertEqual(self.client.post(url, {'mode': 'available', 'closure': snapshot.pk}).status_code, 403)

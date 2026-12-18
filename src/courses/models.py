@@ -114,3 +114,13 @@ class CourseQuestion(models.Model):
     @property
     def has_answers(self):
         return self.answers.exists()
+
+class SemesterClosure(models.Model):
+    """Only the latest, still reversible closure for a semester."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    semester = models.OneToOneField(Semester, on_delete=models.CASCADE, related_name="closure")
+    closed_at = models.DateTimeField(auto_now_add=True)
+    active_courses = models.JSONField()
+    open_courses = models.JSONField()
+    active_applications = models.JSONField()
+    active_offers = models.JSONField()
