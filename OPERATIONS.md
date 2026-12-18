@@ -140,7 +140,22 @@ df -h /var
 
 Check the last successful run and available disk space daily. If the service fails, inspect the journal and any partial directory, address the cause, then run `sudo systemctl start bc-ta-2026-live-backup.service` and check again. To pause future runs without removing archives use `sudo systemctl disable --now bc-ta-2026-live-backup.timer`. Resume with `sudo systemctl enable --now bc-ta-2026-live-backup.timer`. Changing the repository script does not update the installed copy.
 
-The timer does not delete files, send alerts, encrypt archives or transfer them off-host. Arrange approved retention, independent protected copies and failure monitoring. Each successful backup has its own private directory under `/var/backups/bc-ta-2026-live-backup`. Protect the archives as student records.
+### Six-month retention and failure notifications
+
+After installing the timer, a separate one-time installer adds the policy. From a reviewed checkout, run `sudo bash scripts/install-policy.sh "$ALERT_ADDRESS"` with the approved recipient set locally. It previews the current archives, installs the service override and sends one test email. Do not rerun if files already exist. The address stays on the host. Verify inbox receipt separately.
+
+Each successful backup service run triggers cleanup of completed production archives in `/var/backups/bc-ta-2026-live-backup`. Expiration is six calendar months after the UTC timestamp in the archive name, using the last day of the month if needed. Deletion happens on the first successful run at or after expiration. The newest backup is protected. The script checks the newest and all expired archives before deletion and refuses cleanup if validation fails. Partial directories, cutover archives, separate downloads and off-host copies require independent review. These archives contain student records. The service does not encrypt them or transfer them off-host.
+
+The systemd failure handler runs independently of Docker as the deployment account. It uses the 2026 environment file and TLS-protected SMTP. Notifications include the service name and time, without logs, passwords or student data. A failed backup or failed cleanup triggers the same alert. A powered-off server, disabled timer, broken network or failed mail service can prevent notification. Keep an independent freshness check.
+
+```bash
+sudo /usr/bin/python3 -I /usr/local/sbin/bc-ta-backup-policy preview
+sudo systemctl show bc-ta-2026-live-backup.service -p OnFailure -p ExecStartPost
+sudo systemctl status bc-ta-2026-live-backup.timer --no-pager
+sudo journalctl -u bc-ta-2026-live-backup-alert@failure.service -n 20 --no-pager
+```
+
+If the test fails, inspect the journal for `bc-ta-2026-live-backup-alert@test.service` and fix delivery before relying on alerts. Check the main backup journal for the underlying failure. Never paste credentials into a support request. To suspend deletion while keeping backups and alerts running, edit the retention drop-in under `/etc/systemd/system/bc-ta-2026-live-backup.service.d/` to remove the cleanup ExecStartPost line, then run `sudo systemctl daemon-reload` and verify the settings again.
 
 ### Verify a current backup on an authorized Mac
 
