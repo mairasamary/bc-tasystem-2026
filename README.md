@@ -169,9 +169,9 @@ See [Semester release and rollback](RELEASE.md) for backups, an offline migratio
 
 For scheduled backups and isolated recovery tests, see [nightly operations](OPERATIONS.md#nightly-backups-and-post-launch-rehearsal).
 
-## 2026.2 release candidate
+## 2026.2 release
 
-This release changes how staff view and report on the current semester. It needs no new database migration.
+See [deployment and rollback](OPERATIONS.md#web-only-release-v202620). This release changes how staff view and report on the current semester. It needs no new database migration.
 
 - **Users** — An administrator can assign another authorized account **Admin + Instructor**. This grants administrator privileges. Never grant it to a regular instructor just to preview a page. Existing accounts with both flags already qualify. Users cannot change their own role.
 - **Navigation** — Dual-role users start in Admin view. Select Instructor view to see your teaching dashboard, your applications and offers you sent. The choice is stored in the session. Help follows the selected view. Switching changes presentation and record selection. It does not revoke administrator authority or impersonate a student.

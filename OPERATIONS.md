@@ -2,6 +2,40 @@
 
 **2026 is live. Assume new submissions exist.** Do not run the migration scripts again. Never start 2024 over an active 2026 site, run `down -v`, prune volumes or reverse the semester migrations.
 
+## Web-only release v2026.2.0
+
+GitHub tag `v2026.2.0` identifies `91a7fb207117db62d005e681c97fbd87ac81eb68`. Publication does not confirm which version is running. For this upgrade the application schema, dependencies, deployment configuration and static assets are unchanged. Continue using the live project and database. The original 2024 rollback procedure is for the semester conversion only.
+
+Use the deployment owner's tested upgrade helper. Before replacement it checks the old revision, tags the running image as `bc-tasystem-2026-live-web:v2026.1.0`, builds the new tag, checks the migration plan, current semester and role URL, and backs up the live database and media. This is an online server backup. Keep a separate protected copy. The helper waits for DEPLOY before switching. The normal Compose startup runs Django migrate, which should have no pending work. It then checks the running image, health, HTTPS, database and proxy container identities and Spring 2027. During replacement a failed check triggers an attempt to restore the prior web image. An interrupted session or Docker outage may require manual recovery.
+
+After deployment, confirm Google login, role switching for an existing dual-role account, instructor scope, status filters and a schedule export containing full sections. Check the live revision with these commands on the Docker host.
+
+```bash
+cd "$HOME/bc-tasystem-2026" || exit 1
+git rev-parse HEAD
+sudo docker inspect -f '{{.State.Health.Status}} {{index .Config.Labels "org.opencontainers.image.revision"}}' bc-tasystem-2026-live-web-1
+```
+
+### Manual web rollback from 2026.2 to 2026.1 only
+
+Use only for this release pair, after verifying no subsequent schema or configuration changes. Stop on any error. Preserve current production records and both images. Never start the old 2024 system for this procedure. Check for pending staff role changes because the earlier UI does not have a role switcher.
+
+```bash
+(
+  set -eu
+  cd "$HOME/bc-tasystem-2026"
+  git diff --quiet HEAD --
+  previous=bc-tasystem-2026-live-web:v2026.1.0
+  revision=9b81845a3aa61730e9b518af80498d42a544820a
+  test "$(sudo docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$previous")" = "$revision"
+  git switch --detach "$revision"
+  sudo docker tag "$previous" bc-tasystem-2026-live-web:latest
+  sudo docker compose -p bc-tasystem-2026-live -f docker-compose.prod.yml -f docker-compose.campus.yml up -d --no-build --no-deps --force-recreate web
+)
+```
+
+Repeat the revision and health checks after startup. Verify HTTPS, login and the current semester. Retain the same database, media and certificates throughout.
+
 ## Which installation holds the data?
 
 | Docker Compose project | Purpose at launch |
