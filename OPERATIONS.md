@@ -28,7 +28,7 @@ Use only for this release pair, after verifying no subsequent schema or configur
   previous=bc-tasystem-2026-live-web:v2026.1.0
   revision=9b81845a3aa61730e9b518af80498d42a544820a
   test "$(sudo docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$previous")" = "$revision"
-  git switch --detach "$revision"
+  git checkout --detach "$revision"
   sudo docker tag "$previous" bc-tasystem-2026-live-web:latest
   sudo docker compose -p bc-tasystem-2026-live -f docker-compose.prod.yml -f docker-compose.campus.yml up -d --no-build --no-deps --force-recreate web
 )
