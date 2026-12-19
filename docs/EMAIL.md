@@ -13,18 +13,16 @@ Both paths use the same authenticated mailbox and authorized institutional sende
 
 ## Configuration and ownership
 
-Keep the deployment owner's environment file private with mode 0600. Never put a real credential in Git, a command argument, a screenshot or a support ticket. Replace the example addresses and placeholder privately. The alert reader expects one setting per line with no spaces around the equals sign. Use simple single-quoted values.
+Keep the deployment owner's environment file private with mode 0600. Never put a real credential in Git, a command argument, a screenshot or a support ticket. The alert reader expects one setting per line with no spaces around the equals sign. Use simple single-quoted values. Enter account details only in the protected server environment.
 
-```dotenv
-EMAIL_HOST='smtp.gmail.com'
-EMAIL_PORT='587'
-EMAIL_USE_TLS='true'
-EMAIL_USE_SSL='false'
-EMAIL_HOST_USER='authorized-mailbox@example.org'
-EMAIL_HOST_PASSWORD='REPLACE_PRIVATELY'
-DEFAULT_FROM_EMAIL='BC TA Connect <verified-alias@example.org>'
-DISABLE_EMAIL='false'
-```
+| Setting | Purpose |
+|---|---|
+| `EMAIL_HOST`, `EMAIL_PORT` | Gmail SMTP on port 587 |
+| `EMAIL_USE_TLS`, `EMAIL_USE_SSL` | Enable STARTTLS and disable implicit SSL for this port |
+| `EMAIL_HOST_USER` | Full address of the authorized mailbox |
+| `EMAIL_HOST_PASSWORD` | App password supplied privately by the mailbox owner |
+| `DEFAULT_FROM_EMAIL` | Display name and verified institutional alias |
+| `DISABLE_EMAIL` | Set to false for live Django delivery and true for rehearsals |
 
 The live configuration uses STARTTLS with certificate verification. The mailbox owner verified the institutional alias and generated an app password. See Google's [sender alias instructions](https://support.google.com/mail/answer/22370?hl=en) and [app password instructions](https://support.google.com/mail/answer/185833). Coordinate credential changes with the account owner and institutional IT. The alert destination is managed separately in `/etc/bc-ta-backup-recipient`. Django's DISABLE_EMAIL flag does not disable the independent systemd service.
 
