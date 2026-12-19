@@ -1,8 +1,8 @@
-# TA Connect · Semester release and rollback
+# TA Connect · Historical 2024 to 2026 migration rehearsal
 
 **Live site: see [production operations and rollback](OPERATIONS.md).** Use project `bc-tasystem-2026-live` for current backups.
 
-The following is the historical pre-cutover rehearsal for 2024 data only. Keep this guide outside the public web root. Never paste passwords, OAuth credentials, archive contents or student records into chat or logs.
+See the [deployment history](CHANGELOG.md) for the actual outcome. The following is the historical pre-cutover rehearsal for 2024 data only. Keep this guide outside the public web root. Never paste passwords, OAuth credentials, archive contents or student records into chat or logs.
 
 ## 1. Release gates
 

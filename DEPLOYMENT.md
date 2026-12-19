@@ -1,6 +1,6 @@
 # Production Deployment Guide (CS Server)
 
-**Live site: see [production operations and rollback](OPERATIONS.md).** Use project `bc-tasystem-2026-live` for current backups.
+**For a live site, see [production operations and rollback](OPERATIONS.md) and [email configuration](docs/EMAIL.md).** Use project `bc-tasystem-2026-live` for current backups.
 
 The following setup is for an empty, new installation.
 
@@ -126,7 +126,7 @@ docker compose -f docker-compose.prod.yml exec web python manage.py createsuperu
 
 ## 5) HTTPS behavior
 
-- `caddy` handles HTTPS termination and certificate renewal automatically.
+- The default automatic TLS configuration handles renewal. The campus override uses manually supplied certificates and requires a separate [renewal procedure](OPERATIONS.md#renewal-and-follow-up).
 - Django trusts proxy HTTPS headers and enforces secure cookies when `ENV=prod`.
 - Keep `PUBLIC_SITE_URL=https://<your-domain>` so outbound links and OAuth redirects use HTTPS.
 

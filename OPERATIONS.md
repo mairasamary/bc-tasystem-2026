@@ -2,6 +2,8 @@
 
 **2026 is live. Assume new submissions exist.** Do not run the migration scripts again. Never start 2024 over an active 2026 site, run `down -v`, prune volumes or reverse the semester migrations.
 
+**Last verified deployment · December 18, 2026.** Version 2026.2.0 was running with Spring 2027 current. The nightly timer, six-month cleanup hook and failure handler were registered. Both mail tests reached the approved inbox after the SMTP credential change. See [release evidence](CHANGELOG.md) and [mail configuration and recovery](docs/EMAIL.md).
+
 ## Web-only release v2026.2.0
 
 GitHub tag `v2026.2.0` identifies `91a7fb207117db62d005e681c97fbd87ac81eb68`. Publication does not confirm which version is running. For this upgrade the application schema, dependencies, deployment configuration and static assets are unchanged. Continue using the live project and database. The original 2024 rollback procedure is for the semester conversion only.
@@ -54,7 +56,7 @@ The first migration passed but the operator prompt expired. The old site reopene
 
 Five migrations ran — applications 0007, offers 0002 and courses 0003 through 0005. Courses now reference semesters. Applications and offers follow the course semester and have their own activity flags. The conversion retired the old text term column. Spring 2027 was explicitly made current. Semester reopening restores a closure snapshot within 2026. It does not roll back deployment.
 
-Before launch the operator verified aggregate counts, uploaded-file references and 14 role pages with delivery suppressed. The web health check passed with SMTP configured, then Caddy opened. HTTPS returned 200 and the certificate chain verified. These checks do not prove external mail delivery. Confirm receipt separately with an approved mailbox.
+Before launch the operator verified aggregate counts, uploaded-file references and 14 role pages with delivery suppressed. The web health check passed with SMTP configured, then Caddy opened. HTTPS returned 200 and the certificate chain verified. The initial health check covered the web service. Separate inbox tests subsequently confirmed delivery from Django and the backup alert service.
 
 ## Identify production and make a backup
 
@@ -160,7 +162,7 @@ The 2026 proxy uses a separate full-chain file. When campus renews the certifica
 
 ## Nightly backups and post-launch rehearsal
 
-The release tag `v2026.1.0` identifies the application code deployed at cutover. The later main branch adds operating procedures and tools. Use a separate reviewed checkout for maintenance tools. Do not pull over the production checkout.
+The release tag `v2026.1.0` identifies the initial semester conversion. Use `v2026.2.0` for the later web release. The later main branch adds operating procedures and tools. Use a separate reviewed checkout for maintenance tools. Do not pull over the production checkout.
 
 On a Linux Docker host using systemd, review `scripts/install-nightly.sh` and `scripts/backup.sh` before running `sudo bash scripts/install-nightly.sh` once. It refuses to replace existing files, runs a backup first, and enables the timer after verifying that backup. The service uses a root-owned script and the production project explicitly. It does not depend on an interactive sudo session. The timer runs daily at 02:15 server local time, with catch-up after downtime. A live backup does not freeze uploads or database writes. Use the incident freeze for a synchronized rollback point.
 

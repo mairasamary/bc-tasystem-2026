@@ -2,11 +2,24 @@
 
 TA Connect helps students apply for teaching assistant positions and helps professors review applications, make offers and evaluate TAs.
 
+## Production and release records
+
+The last verified production release is [v2026.2.0](https://github.com/mairasamary/bc-tasystem-2026/tree/v2026.2.0), deployed December 18, 2026. Spring 2027 was current at verification. The live Compose project is `bc-tasystem-2026-live`. Documentation commits on main can be newer than the running application.
+
+| Task | Guide |
+|---|---|
+| Trace changes, migration results and tests | [Release and deployment history](CHANGELOG.md) |
+| Manage terms and reopen a closure | [Administrator workflow](#administrator-workflow) |
+| Understand course, application and offer relationships | [Domain model](#domain-model) |
+| Back up, restore or roll back production | [Operations](OPERATIONS.md) |
+| Configure notifications and test failure alerts | [Email operations](docs/EMAIL.md) |
+| Set up a new server | [Deployment](DEPLOYMENT.md) |
+
 ## 2026 semester management
 
 A student who applied or worked last semester should start the next hiring cycle with a fresh application allowance. The system now uses one explicitly selected semester for the dashboards, course catalog, applications, offers, schedule export and TA evaluations. Closing a semester preserves its decisions and TA assignments for historical review.
 
-**After installation or upgrade, a superuser must select the current semester.** Until then the regular lists are empty. A date, a student's last assignment or the alphabetical order of term names never determines which semester opens.
+**After initial installation or the first conversion from legacy terms, a superuser must select the current semester.** Until then the regular lists are empty. Routine application updates preserve that selection. A date, a student's last assignment or the alphabetical order of term names never determines which semester opens.
 
 ## Administrator workflow
 
@@ -165,7 +178,7 @@ No license specified.
 
 ## Release preparation
 
-See [Semester release and rollback](RELEASE.md) for backups, an offline migration rehearsal, change controls and rollback.
+The [original migration rehearsal](RELEASE.md) applies only to pre-conversion data. For a live incident, start with [the rollback decision](OPERATIONS.md#incident-decision).
 
 For scheduled backups and isolated recovery tests, see [nightly operations](OPERATIONS.md#nightly-backups-and-post-launch-rehearsal).
 
